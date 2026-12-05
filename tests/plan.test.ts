@@ -1,0 +1,84 @@
+import express from "express";
+import request from "supertest";
+import { prisma } from "../src/config/prisma";
+import { Role } from "../src/generated/prisma/enums";
+import { signAccessToken } from "../src/lib/token";
+import { errorHandler } from "../src/middlewares/errorHandler";
+import { requireAuth } from "../src/middlewares/requireAuth";
+import { loadBusinessContext } from "../src/middlewares/tenant";
+import { requireFeature } from "../src/middlewares/requireFeature";
+import { createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { agent, loginAs } from "./helpers/http";
+
+beforeEach(resetDbWithPlans);
+afterAll(() => prisma.$disconnect());
+
+const createBusinessAs = async (email: string) => {
+  await createUser({ email });
+  const { agent: a } = await loginAs(email);
+  const res = await a.post("/api/v1/businesses").send({ name: "Kopi Senja" });
+  return { agent: a, businessId: res.body.data.id as string };
+};
+
+describe("GET /plans", () => {
+  it("publik, berisi 3 paket beserta harga & fitur", async () => {
+    const res = await agent().get("/api/v1/plans");
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((p: { code: string }) => p.code)).toEqual(["FREE", "BASIC", "PRO"]);
+    const basic = res.body.data[1];
+    expect(basic.features.kds).toBe(true);
+    expect(basic.prices.map((p: { interval: string }) => p.interval)).toEqual(["MONTHLY", "YEARLY"]);
+  });
+});
+
+describe("requireFeature", () => {
+  const app = express();
+  app.get("/b/:businessId/kds", requireAuth, loadBusinessContext, requireFeature("kds"), (_req, res) => {
+    res.json({ ok: true });
+  });
+  app.use(errorHandler);
+
+  it("FREE → 403 plan_feature_unavailable, BASIC → 200", async () => {
+    const { businessId } = await createBusinessAs("owner@test.com");
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email: "owner@test.com" } });
+    const auth = { Authorization: `Bearer ${signAccessToken(owner.id)}` };
+
+    const denied = await request(app).get(`/b/${businessId}/kds`).set(auth);
+    expect(denied.status).toBe(403);
+    expect(denied.body.error.code).toBe("plan_feature_unavailable");
+
+    await setPlan(businessId, "BASIC");
+    expect((await request(app).get(`/b/${businessId}/kds`).set(auth)).status).toBe(200);
+  });
+});
+
+describe("POST /admin/businesses/:id/subscription", () => {
+  it("super admin mengganti FREE → BASIC; hanya satu subscription aktif", async () => {
+    const { agent: owner, businessId } = await createBusinessAs("owner@test.com");
+    await createUser({ email: "sa@test.com", role: Role.SUPER_ADMIN });
+    const { agent: sa } = await loginAs("sa@test.com");
+
+    const res = await sa
+      .post(`/api/v1/admin/businesses/${businessId}/subscription`)
+      .send({ planCode: "basic", interval: "YEARLY" });
+    expect(res.status).toBe(201);
+    expect(res.body.data.currentPeriodEnd).not.toBeNull();
+
+    const subs = await prisma.subscription.findMany({ where: { businessId }, include: { plan: true } });
+    expect(subs.filter((s) => s.status === "ACTIVE").map((s) => s.plan.code)).toEqual(["BASIC"]);
+    expect(subs.find((s) => s.plan.code === "FREE")!.status).toBe("CANCELLED");
+
+    const detail = await owner.get(`/api/v1/businesses/${businessId}`);
+    expect(detail.body.data.entitlement.limits.maxUsers).toBe(5);
+  });
+
+  it("bukan super admin → 403, paket tidak ada → 404", async () => {
+    const { agent: owner, businessId } = await createBusinessAs("owner@test.com");
+    const path = `/api/v1/admin/businesses/${businessId}/subscription`;
+    expect((await owner.post(path).send({ planCode: "PRO", interval: "MONTHLY" })).status).toBe(403);
+
+    await createUser({ email: "sa@test.com", role: Role.SUPER_ADMIN });
+    const { agent: sa } = await loginAs("sa@test.com");
+    expect((await sa.post(path).send({ planCode: "GOLD", interval: "MONTHLY" })).status).toBe(404);
+  });
+});

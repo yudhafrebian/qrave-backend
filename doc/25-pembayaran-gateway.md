@@ -1,0 +1,365 @@
+# 25 · Pembayaran Gateway
+
+## Gambaran besar
+
+Pembayaran online (langganan paket dan order QR pelanggan) lewat **satu akun payment gateway milik Qrave**. Kode gateway dibungkus adapter di `src/lib/payment-gateway/`, sehingga service (billing, payment, webhook) tidak pernah memakai istilah khas Midtrans atau DOKU.
+
+| Hal | Aturan |
+|---|---|
+| Gateway yang tersedia | `midtrans` (Snap) dan `doku` (DOKU Checkout) |
+| Gateway untuk checkout **baru** | Env `PAYMENT_GATEWAY` (default `midtrans`) |
+| Gateway untuk transaksi **lama** | Kolom `provider` di record pembayaran |
+| Reference di gateway | `SUB-<id SubscriptionPayment>` atau `PAY-<id Payment>` |
+| Status pembayaran | **Selalu diambil ulang dari API gateway**, tidak dipercaya dari body webhook |
+| Webhook | Satu URL per gateway: `/api/v1/webhooks/midtrans`, `/api/v1/webhooks/doku` |
+
+## Status integrasi
+
+- Midtrans adalah gateway default.
+- Adapter DOKU Checkout sudah diuji di sandbox.
+- DOKU Sub Account (dana terpisah per outlet) **belum** diimplementasikan. Semua dana masuk ke akun Qrave, lalu dicatat sebagai saldo outlet. Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md).
+
+## Adapter
+
+### Interface `PaymentGateway`
+
+Didefinisikan di `src/lib/payment-gateway/types.ts`.
+
+| Anggota | Fungsi |
+|---|---|
+| `name` | Nama gateway. Disimpan di kolom `provider` dan dipakai di URL webhook (`/webhooks/<name>`) |
+| `isConfigured()` | `true` bila env kredensial gateway terisi |
+| `createCheckout(input)` | Membuat checkout. Hasil: `{ token, url }`. `token` = token popup Snap, `null` bila gateway hanya punya URL |
+| `getStatus(reference)` | Status transaksi dalam "bahasa Qrave". `null` = transaksi belum ada di gateway |
+| `cancel(reference)` | Membatalkan transaksi yang masih pending. Tidak ada transaksi → diam saja |
+| `parseNotification(req)` | Validasi body + verifikasi signature webhook, lalu mengembalikan reference. Body tidak valid → 400, signature salah → 401 |
+
+Status Qrave (`GatewayStatus`): `PENDING`, `PAID`, `FAILED`, `EXPIRED`, `REFUNDED`.
+
+Hasil `getStatus`:
+
+```json
+{ "status": "PAID", "grossAmount": "23100.00", "transactionId": "trx-123", "method": "QRIS" }
+```
+
+`transactionId` disimpan ke kolom `providerReference`. `method` bernilai `null` bila gateway tidak memberi tahu.
+
+### Memilih gateway
+
+| Fungsi | Dipakai untuk | Gateway |
+|---|---|---|
+| `getActiveGateway()` | Checkout baru | `env.PAYMENT_GATEWAY` |
+| `getGateway(payment.provider)` | Sinkron status, cancel, webhook | Gateway tempat transaksi itu dibuat |
+
+Akibatnya, setelah `PAYMENT_GATEWAY` diganti, transaksi lama tetap dicek ke gateway lamanya. Gateway baru cukup didaftarkan di objek `gateways` di `src/lib/payment-gateway/index.ts`.
+
+### Reference
+
+`src/lib/payment-gateway/reference.ts`. Prefix menentukan siapa yang memproses webhook, sama untuk semua gateway.
+
+| Prefix | Jenis | Diproses oleh |
+|---|---|---|
+| `SUB-` | Pembayaran langganan | `billing.service` → `applyGatewayResult`. Lihat [22 · Paket & Langganan](22-paket-langganan.md) |
+| `PAY-` | Pembayaran order QR | `payment.service` → `applyOrderGatewayResult` |
+
+### Error
+
+| HTTP | Kode | Kapan |
+|---|---|---|
+| 503 | `payment_gateway_unavailable` | Gateway tidak dikenal, atau env kredensialnya kosong |
+| 502 | `payment_gateway_error` | Request ke gateway gagal atau respons tidak sesuai. Detailnya hanya dicatat di log |
+
+## Midtrans
+
+`src/lib/payment-gateway/midtrans.ts`. Snap + Status API lewat `fetch`, tanpa SDK.
+
+| Env | Fungsi |
+|---|---|
+| `MIDTRANS_SERVER_KEY` | Server key. Kosong = gateway tidak aktif |
+| `MIDTRANS_IS_PRODUCTION` | `true` = URL production, selain itu sandbox |
+
+Auth: Basic, `base64("<server key>:")`.
+
+| Operasi | Request ke Midtrans |
+|---|---|
+| Checkout | `POST /snap/v1/transactions`. `order_id` = reference, satu `item_details` (nama dipotong 50 karakter), `expiry` dan `page_expiry` = `expiryMinutes` |
+| Status | `GET /v2/<reference>/status`. 404 → `null` |
+| Cancel | `POST /v2/<reference>/cancel`. 404 (pembeli belum memilih metode) → dianggap selesai |
+
+### Signature webhook
+
+```
+signature_key = SHA512(order_id + status_code + gross_amount + ServerKey)   (hex)
+```
+
+Dibandingkan dengan `timingSafeEqual`. Body wajib punya `order_id`, `status_code`, `gross_amount`, `signature_key`. Field lain diabaikan.
+
+### Pemetaan status
+
+| `transaction_status` | Status Qrave |
+|---|---|
+| `capture` + `fraud_status` `accept` atau kosong | `PAID` |
+| `capture` + `fraud_status` `challenge` | `PENDING` |
+| `capture` + `fraud_status` lain | `FAILED` |
+| `settlement` | `PAID` |
+| `pending` | `PENDING` |
+| `expire` | `EXPIRED` |
+| `refund`, `partial_refund`, `chargeback`, `partial_chargeback` | `REFUNDED` |
+| lainnya (`deny`, `cancel`, `failure`) | `FAILED` |
+
+### Pemetaan metode
+
+| `payment_type` | `PaymentMethod` |
+|---|---|
+| `qris` | `QRIS` |
+| `gopay`, `shopeepay` | `E_WALLET` |
+| `bank_transfer`, `echannel`, `permata` | `VIRTUAL_ACCOUNT` |
+| `credit_card` | `CREDIT_CARD` |
+
+## DOKU Checkout
+
+`src/lib/payment-gateway/doku.ts`. DOKU Checkout (API non-SNAP) lewat `fetch`, tanpa SDK.
+
+| Env | Fungsi |
+|---|---|
+| `DOKU_CLIENT_ID`, `DOKU_SECRET_KEY` | Kredensial dari Back Office DOKU → API Keys. Salah satu kosong = gateway tidak aktif |
+| `DOKU_IS_PRODUCTION` | `true` = `api.doku.com`, selain itu `api-sandbox.doku.com` |
+
+| Operasi | Request ke DOKU |
+|---|---|
+| Checkout | `POST /checkout/v1/payment`. `payment.payment_due_date` = `expiryMinutes`. Hasil hanya URL, `token` = `null` |
+| Status | `GET /orders/v1/status/<invoice_number>`. 404 → `null` |
+| Cancel | Tidak ada API. `cancel()` tidak melakukan apa-apa |
+
+### Signature
+
+Setiap request (keluar dan webhook masuk) ditandatangani HMAC-SHA256 dengan secret key:
+
+```
+Client-Id:<client id>
+Request-Id:<uuid>
+Request-Timestamp:<UTC tanpa milidetik, mis. 2026-12-03T07:15:00Z>
+Request-Target:<path, mis. /checkout/v1/payment>
+Digest:<base64(SHA256(body))>        ← hanya bila ada body
+
+Header Signature = "HMACSHA256=" + base64(HMAC-SHA256(secretKey, baris-baris di atas dipisah \n))
+```
+
+Body yang ditandatangani harus **byte demi byte sama** dengan yang dikirim.
+
+### `invoice_number`
+
+DOKU membatasi `invoice_number` maksimal 30 karakter tanpa simbol (bila kartu kredit aktif). Reference `PAY-<uuid>` panjangnya 40 karakter, jadi UUID dipadatkan ke base36:
+
+```
+PAY-0f8f...-...  ⇄  "PAY" + 25 karakter base36 (huruf besar & angka) = 28 karakter
+```
+
+`toInvoiceNumber` dan `fromInvoiceNumber` saling membalik. Invoice yang bukan buatan Qrave (mis. tes dari dashboard DOKU) menghasilkan `null` dari `fromInvoiceNumber`.
+
+### Pemetaan status
+
+| `transaction.status` | Status Qrave |
+|---|---|
+| `SUCCESS` | `PAID` |
+| `EXPIRED` | `EXPIRED` |
+| `REFUNDED`, `PARTIAL_REFUNDED`, `VOIDED` | `REFUNDED` |
+| lainnya (`PENDING`, `FAILED`, `TIMEOUT`, `REDIRECT`) | `PENDING` |
+
+Metode (`service.id`): `QRIS` → `QRIS`, `VIRTUAL_ACCOUNT` → `VIRTUAL_ACCOUNT`, `EMONEY` → `E_WALLET`, `CREDIT_CARD` → `CREDIT_CARD`.
+
+DOKU Checkout tidak memberi id transaksi, jadi `transactionId` selalu `null`.
+
+### Kenapa `FAILED` dianggap masih `PENDING`?
+
+Di DOKU Checkout, `FAILED` bukan status akhir: pelanggan bisa memilih metode lain di halaman yang sama. Checkout baru benar-benar ditutup oleh `EXPIRED` (saat `payment_due_date` habis).
+
+Sebelum pelanggan memilih metode, API status menjawab **200 `PENDING`** (dengan `service.id` kosong), bukan 404.
+
+### Webhook DOKU butuh body mentah
+
+Signature webhook DOKU memuat `Digest` dari byte asli body. Karena itu `src/app.ts` menyimpan body mentah di `req.rawBody` lewat opsi `verify` milik `express.json`. Verifikasi webhook:
+
+1. Header `Client-Id` harus sama dengan `DOKU_CLIENT_ID`, dan `Request-Id`, `Request-Timestamp`, `Signature`, serta `rawBody` harus ada. Kalau tidak → 401 `invalid_signature`.
+2. Signature dihitung ulang dengan `Request-Target` = **path URL webhook kita** (mis. `/api/v1/webhooks/doku`, diambil dari `req.originalUrl` tanpa query).
+3. Signature beda → 401 `invalid_signature`.
+4. Body harus punya `order.invoice_number`. Kalau tidak → 400 `validation_failed`.
+5. `invoice_number` dikembalikan ke bentuk reference (`PAY-<uuid>`). Invoice asing dikembalikan apa adanya, lalu diabaikan oleh webhook service.
+
+## Webhook
+
+`src/modules/webhook/`. Route publik, tanpa login dan **tanpa** header CSRF (dipasang sebelum `requireCsrfHeader`). Keamanannya dari signature dan pengecekan ulang status ke API gateway.
+
+| Method | Path | Akses | Catatan |
+|---|---|---|---|
+| POST | `/webhooks/midtrans` | Publik (server Midtrans) | Daftarkan di Dashboard Midtrans → Settings → Payment → Notification URL |
+| POST | `/webhooks/doku` | Publik (server DOKU) | |
+
+Respons sukses selalu `200 { "success": true }`.
+
+### Alur
+
+```
+1. getGateway(nama dari URL)                         gateway belum dikonfigurasi → 503
+2. gateway.parseNotification(req) → reference        body salah → 400, signature salah → 401
+3. Reference tanpa prefix SUB-/PAY-, atau id bukan UUID
+     → dicatat di log, 200 (mis. tombol "test notification" di dashboard)
+4. gateway.getStatus(reference)                      status asli dari gateway
+     null → dicatat di log, 200
+5. Prefix SUB- → applyGatewayResult (billing)
+   Prefix PAY- → applyOrderGatewayResult (payment)
+6. 200
+```
+
+Return tanpa error = 200, gateway berhenti mengirim ulang. Error 5xx = gateway mengirim ulang nanti.
+
+### Idempotensi
+
+Notifikasi yang sama boleh datang berkali-kali. `applyOrderGatewayResult` mengunci order, membaca ulang status Payment, dan hanya bertindak bila statusnya memang berubah (mis. `PAID` yang sudah `PAID` diabaikan). Penjaga di database:
+
+- Unique index parsial: satu order hanya boleh punya **satu** Payment `PAID`.
+- Unique `[provider, providerReference]` di `Payment`.
+- Unique parsial `[paymentId, type]` di ledger saldo, jadi kredit tidak bisa tercatat dua kali.
+
+Postman: folder **18. Webhook Midtrans**.
+
+## Pembayaran online order QR
+
+`src/modules/payment/`. Pelanggan membayar order QR sendiri dari halaman meja. Butuh fitur paket `onlinePayment` (lihat [22 · Paket & Langganan](22-paket-langganan.md)). Alur order dan dapur ada di [24 · Order, Kasir & Dapur](24-order-kasir-dapur.md).
+
+| Method | Path | Akses | Catatan |
+|---|---|---|---|
+| POST | `/public/tables/:qrToken/orders/:orderId/pay` | Publik | Mulai atau lanjutkan checkout. 201 = checkout baru, 200 = checkout lama dipakai ulang |
+| GET | `/public/tables/:qrToken/orders/:orderId/payment` | Publik | Status pembayaran, dipoll setelah popup/halaman bayar ditutup |
+
+Keduanya memakai rate limit `publicLimiter` (120 request per menit per IP). Order harus milik meja dari token QR. Kalau tidak → 404. Seperti semua request non-GET, `POST` tetap wajib header `X-Requested-With`.
+
+### Mulai checkout
+
+Respons:
+
+```json
+{
+  "success": true,
+  "data": {
+    "paymentId": "8c1f...",
+    "amount": "23100",
+    "expiresAt": "2026-12-04T03:15:00.000Z",
+    "snapToken": "66e4fa55-...",
+    "redirectUrl": "https://app.sandbox.midtrans.com/snap/v4/redirection/...",
+    "reused": false
+  }
+}
+```
+
+```
+1. Paket tanpa fitur onlinePayment                    → 403 plan_feature_unavailable
+2. getActiveGateway()                                 → 503 bila belum dikonfigurasi
+3. Lock order. Status bukan PENDING_PAYMENT           → 409 order_not_payable
+   Sudah ada Payment PAID                             → 409 order_already_paid
+4. Ada checkout PENDING yang sisa waktunya ≥ 1 menit  → kembalikan checkout itu (200, reused: true)
+5. Buat Payment { status: PENDING, method: OTHER, provider: <gateway>,
+                  expiresAt: sekarang + 15 menit } + audit payment.online-start
+6. Commit, lalu panggil gateway.createCheckout() DI LUAR transaction
+   reference = PAY-<paymentId>, itemName = "<nama outlet> - <nomor order>"
+7. Simpan checkoutToken & checkoutUrl → 201
+   Gateway gagal → Payment jadi FAILED, error 502 diteruskan.
+   Percobaan berikutnya membuat checkout baru.
+```
+
+| Konstanta | Nilai | Lokasi |
+|---|---|---|
+| `ONLINE_CHECKOUT_MINUTES` | 15 menit | `payment.service.ts` |
+| `REUSE_MARGIN_MS` | 1 menit (sisa minimal agar checkout dipakai ulang) | `payment.service.ts` |
+| `EXPIRY_GRACE_MS` | 2 menit (toleransi jam server vs gateway) | `payment.service.ts` |
+
+### Catatan frontend
+
+- `snapToken` bisa `null` (DOKU). Kalau `null`, **redirect** ke `redirectUrl`. Kalau ada, boleh membuka popup Snap dengan token itu.
+- Setelah popup/halaman bayar ditutup, poll `GET .../payment`.
+- `method` di Payment baru terisi metode asli saat lunas (sebelum itu `OTHER`).
+
+### Status & sinkron
+
+`GET .../payment` mengembalikan order dan Payment online terbaru:
+
+```json
+{
+  "success": true,
+  "data": {
+    "order": { "id": "...", "orderNumber": "...", "status": "PLACED", "total": "23100" },
+    "payment": {
+      "id": "...", "status": "PAID", "method": "QRIS", "amount": "23100",
+      "provider": "midtrans", "expiresAt": "...", "paidAt": "..."
+    }
+  }
+}
+```
+
+`payment` bernilai `null` bila belum pernah checkout online. Kalau Payment masih `PENDING`, endpoint ini lebih dulu **sinkron ke gateway** (cadangan bila webhook belum sampai):
+
+1. `getGateway(payment.provider).getStatus(PAY-<id>)`. Ada hasil → `applyOrderGatewayResult`.
+2. Belum ada transaksi di gateway dan `expiresAt` + 2 menit sudah lewat → diperlakukan `EXPIRED`.
+3. Gagal menghubungi gateway → hanya dicatat di log, respons tetap 200 dengan status terakhir.
+
+### Hasil dari gateway (`applyOrderGatewayResult`)
+
+Dipanggil oleh webhook dan sinkron. Semua di dalam satu transaction dengan order dikunci, jadi webhook dan kasir untuk order yang sama antre.
+
+| Status gateway | Kondisi Payment | Efek |
+|---|---|---|
+| `PAID` | Sudah `PAID` | Diabaikan (duplikat) |
+| `PAID` | Nominal gateway ≠ `amount` | Dicatat di log sebagai error, tidak diubah |
+| `PAID` | Order sudah dibayar di tempat lain / bukan `PENDING_PAYMENT` | Payment `CANCELLED` + `refundRequiredAt` (antrean NEEDS_REFUND, lihat bawah) |
+| `PAID` | Normal | Payment `PAID` (+ `paidAt`, `providerReference`, `method`), kredit saldo pending outlet, order `PLACED`, tiket dapur dibuat, audit `payment.online-paid` |
+| `FAILED` / `EXPIRED` | `PENDING` | Payment ikut `FAILED` / `EXPIRED`. Order tetap `PENDING_PAYMENT` (bisa coba lagi atau bayar di kasir) |
+| `REFUNDED` | `PAID` | Payment `REFUNDED`, saldo outlet didebit, order `CANCELLED`, tiket dapur dibatalkan, audit `payment.online-refunded` |
+| `REFUNDED` | `CANCELLED` + `refundRequiredAt` + belum `refundedAt` | Antrean NEEDS_REFUND selesai otomatis: `refundedAt` diisi, audit `payment.needs-refund-resolved` |
+| lainnya | | Diabaikan |
+
+Setelah commit, perubahan tiket dikirim ke layar dapur lewat realtime (lihat [29 · Realtime](29-realtime.md)). Kredit dan debit saldo dijelaskan di [26 · Saldo & Penarikan](26-saldo-penarikan.md).
+
+Refund pembayaran online **hanya** lewat dashboard gateway. `POST /outlets/:outletId/payments/:paymentId/refund` menolak Payment gateway dengan 409 `payment_not_refundable`.
+
+### Pelanggan akhirnya bayar di kasir
+
+Saat kasir mencatat pembayaran (`POST /outlets/:outletId/orders/:orderId/payments`) atau staf membatalkan order:
+
+1. Di dalam transaction: semua Payment online `PENDING` milik order itu → `CANCELLED`.
+2. Setelah commit: `cancelAtGateway()` memanggil `cancel()` di gateway masing-masing. Best effort: gagal hanya dicatat di log. DOKU tidak punya API cancel, jadi tidak ada request ke DOKU. Link bayarnya habis sendiri saat `payment_due_date` lewat.
+
+### Uang online masuk terlambat (NEEDS_REFUND)
+
+Kalau pelanggan tetap membayar online setelah order dibayar di kasir atau dibatalkan, uangnya sudah masuk ke gateway, tapi tidak boleh ada dua Payment `PAID`. Payment online itu:
+
+- status `CANCELLED`,
+- `notes` = `"NEEDS_REFUND: dibayar online setelah order dibayar/dibatalkan"`,
+- `refundRequiredAt` diisi,
+- audit `payment.needs-refund`.
+
+Uang dikembalikan manual oleh super admin lewat dashboard gateway. Antrean ini selesai dengan salah satu cara:
+
+| Cara | Efek |
+|---|---|
+| Gateway mengirim notifikasi refund untuk Payment itu | `refundedAt` diisi otomatis, `refundReference` = `"Notifikasi refund dari gateway"` |
+| Super admin menandai manual: `POST /admin/payments/:id/mark-refunded`, body `{ "reference": "..." }` | `refundedAt` + `refundReference` diisi |
+
+Daftar antrean: `GET /admin/payments/needs-refund`. Lihat [28 · Panel Super Admin](28-panel-super-admin.md).
+
+## Postman
+
+| Folder | Isi |
+|---|---|
+| 17. Langganan via Midtrans (Sandbox) | Checkout `SUB-` |
+| 18. Webhook Midtrans | Signature salah (401) dan simulasi notifikasi. Butuh variable `midtransServerKey` (isi di Current value, jangan di-share) |
+| 21. Bayar Online Order QR (Sandbox) | Bayar online sampai `PAID`, bayar di kasir saat checkout online terbuka, ditolak 403 di paket FREE |
+
+## Test otomatis
+
+| File | Isi |
+|---|---|
+| `tests/online-payment.test.ts` | Checkout, pakai ulang, 502, webhook, sinkron status, expire, bayar di kasir, NEEDS_REFUND, refund dari dashboard |
+| `tests/doku.test.ts` | `invoice_number`, signature request & webhook, `FAILED` vs `EXPIRED`, invoice asing, pindah gateway, tanpa cancel |
+| `tests/billing.test.ts` | Pembayaran langganan `SUB-` |
+
+Semua request ke gateway di-mock, tidak ada request sungguhan. Lihat [15 · Testing](15-testing.md).

@@ -1,0 +1,59 @@
+import { Router } from "express";
+import { requireCsrfHeader } from "./middlewares/csrf";
+import { router as authRouter } from "../src/modules/auth/auth.routes";
+import { router as adminRouter } from "../src/modules/admin/admin.routes";
+import { router as planRouter } from "../src/modules/plan/plan.routes";
+import { router as businessRouter } from "./modules/business/business.routes";
+import { router as outletRouter } from "./modules/outlet/outlet.routes";
+import {
+  businessCatalogRouter,
+  outletCatalogRouter,
+} from "./modules/catalog/catalog.routes";
+import {
+  outletTableRouter,
+  publicTableRouter,
+} from "./modules/table/table.routes";
+import {
+  outletOrderRouter,
+  publicOrderRouter,
+} from "./modules/order/order.routes";
+import {
+  outletPaymentRouter,
+  publicPaymentRouter,
+} from "./modules/payment/payment.routes";
+import { outletKitchenRouter } from "./modules/kitchen/kitchen.routes";
+import { businessBillingRouter } from "./modules/billing/billing.routes";
+import { webhookRouter } from "./modules/webhook/webhook.routes";
+import { outletBalanceRouter } from "./modules/balance/balance.routes";
+import {
+  businessReportRouter,
+  outletReportRouter,
+} from "./modules/report/report.routes";
+import { outletBankAccountRouter } from "./modules/bank-account/bank-account.routes";
+import { outletWithdrawalRouter } from "./modules/withdrawal/withdrawal.routes";
+
+export const api = Router();
+
+api.use("/webhooks", webhookRouter);
+
+api.use(requireCsrfHeader);
+api.use("/auth", authRouter);
+api.use("/admin", adminRouter);
+api.use("/plans", planRouter);
+api.use("/businesses", businessRouter);
+api.use("/businesses", businessCatalogRouter);
+api.use("/businesses", businessBillingRouter);
+api.use("/businesses", businessReportRouter);
+api.use("/outlets", outletRouter);
+api.use("/outlets", outletCatalogRouter);
+api.use("/outlets", outletTableRouter);
+api.use("/outlets", outletOrderRouter);
+api.use("/outlets", outletPaymentRouter);
+api.use("/outlets", outletKitchenRouter);
+api.use("/outlets", outletBalanceRouter);
+api.use("/outlets", outletReportRouter);
+api.use("/outlets", outletBankAccountRouter);
+api.use("/outlets", outletWithdrawalRouter);
+api.use("/public", publicTableRouter);
+api.use("/public", publicOrderRouter);
+api.use("/public", publicPaymentRouter);

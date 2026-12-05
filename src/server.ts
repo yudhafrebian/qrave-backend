@@ -1,0 +1,37 @@
+import { createServer } from "node:http";
+import { app } from "./app";
+import { env } from "./config/env";
+import { prisma } from "./config/prisma";
+import { logger } from "./lib/logger";
+import { verifyMailer } from "./lib/mailer";
+import { closeRealtime, initRealtime } from "./realtime/socket";
+import { startJobs, stopJobs } from "./jobs/scheduler";
+
+// Express + Socket.IO berbagi satu HTTP server (satu port).
+const server = createServer(app);
+initRealtime(server);
+
+server.listen(env.PORT, () => {
+  logger.info(`project starter running on port ${env.PORT}`);
+});
+
+startJobs();
+
+verifyMailer()
+  .then(() => logger.info("SMTP ready"))
+  .catch((err) => logger.warn({ err }, "SMTP not reachable"));
+
+async function shutdown(signal: string) {
+  stopJobs();
+  logger.info(`${signal} received, shutting down...`);
+  // Tutup koneksi WebSocket dulu; tanpa ini server.close() menunggu socket terbuka.
+  await closeRealtime();
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

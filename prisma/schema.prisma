@@ -1,0 +1,1047 @@
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================================
+// Catatan aturan bisnis (dijaga di luar Prisma schema)
+// -----------------------------------------------------------------------------
+// - Partial unique index ditulis manual di migration SQL (lihat migration
+//   "qrave_core_schema"):
+//     * 1 Order hanya boleh punya 1 Payment PAID
+//     * 1 Payment hanya dikreditkan sekali per type ke OutletBalanceTransaction
+//     * 1 BankAccount default per Outlet
+//     * 1 Subscription ACTIVE/PAST_DUE per Business
+//   plus CHECK saldo OutletBalance tidak boleh minus.
+// - Jangan hard delete Business/Outlet/Order/Payment; gunakan `active = false`.
+//   Relasi Restrict sengaja dibiarkan sebagai pengaman.
+// - Order dari QR wajib bayar dulu (PENDING_PAYMENT). Order dari POS boleh
+//   langsung PLACED dan masuk dapur (bayar belakangan).
+// - Jika produk punya varian, harga = OutletProductVariant.price (absolut,
+//   menggantikan OutletProduct.price).
+// - OrderItem.unitPrice = harga dasar + total priceAdjustment modifier;
+//   OrderItem.subtotal = unitPrice * quantity.
+// - orderNumber & ticketNumber dibuat dari OutletCounter di dalam transaction
+//   (SELECT ... FOR UPDATE).
+// - BankAccount.accountNumber dienkripsi di application layer dan di-mask di API.
+// - OutletBalanceTransaction & AuditLog bersifat append-only.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// Enum — Autentikasi
+// -----------------------------------------------------------------------------
+
+enum Role {
+  SUPER_ADMIN
+  USER
+}
+
+enum OAuthProvider {
+  GOOGLE
+}
+
+enum VerificationTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+// -----------------------------------------------------------------------------
+// Enum — Business & Outlet
+// -----------------------------------------------------------------------------
+
+enum BusinessRole {
+  OWNER
+  ADMIN
+}
+
+enum OutletRole {
+  MANAGER
+  CASHIER
+  KITCHEN_STAFF
+}
+
+enum ChargeMode {
+  NONE
+  INCLUDED
+  ADDED
+}
+
+// -----------------------------------------------------------------------------
+// Enum — Order & Payment
+// -----------------------------------------------------------------------------
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+}
+
+enum OrderSource {
+  QR
+  POS
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PLACED
+  IN_PREPARATION
+  READY
+  SERVED
+  COMPLETED
+  CANCELLED
+}
+
+enum KitchenTicketStatus {
+  PENDING
+  IN_PROGRESS
+  READY
+  CANCELLED
+}
+
+enum KitchenTicketItemStatus {
+  PENDING
+  IN_PROGRESS
+  READY
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  QRIS
+  VIRTUAL_ACCOUNT
+  E_WALLET
+  DEBIT_CARD
+  CREDIT_CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  CANCELLED
+  REFUNDED
+}
+
+// -----------------------------------------------------------------------------
+// Enum — Subscription
+// -----------------------------------------------------------------------------
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  PENDING
+  ACTIVE
+  PAST_DUE
+  EXPIRED
+  CANCELLED
+}
+
+enum SubscriptionPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+// -----------------------------------------------------------------------------
+// Enum — Balance & Withdrawal
+// -----------------------------------------------------------------------------
+
+enum BalanceTransactionType {
+  PAYMENT_CREDIT
+  REFUND_DEBIT
+  WITHDRAWAL_DEBIT
+  WITHDRAWAL_REVERSAL
+  ADJUSTMENT
+}
+
+enum BalanceTransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum WithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+  FAILED
+}
+
+enum BankAccountStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+  INACTIVE
+}
+
+enum OtpPurpose {
+  WITHDRAWAL
+  BANK_ACCOUNT
+}
+
+// -----------------------------------------------------------------------------
+// Enum — Audit & Counter
+// -----------------------------------------------------------------------------
+
+enum ActorType {
+  USER
+  SYSTEM
+}
+
+enum CounterType {
+  ORDER
+  KITCHEN_TICKET
+}
+
+// =============================================================================
+// Autentikasi & User
+// =============================================================================
+
+model User {
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique
+  emailVerifiedAt DateTime?
+  name            String
+  avatarUrl       String?
+  passwordHash    String?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  role            Role      @default(USER)
+
+  refreshTokens      RefreshToken[]
+  oauthAccounts      OAuthAccount[]
+  verificationTokens VerificationToken[]
+
+  businessMemberships  BusinessMember[]
+  outletMemberships    OutletMember[]
+  createdOrders        Order[]          @relation("OrderCreatedBy")
+  recordedPayments     Payment[]        @relation("PaymentRecordedBy")
+  auditLogs            AuditLog[]
+  oneTimeCodes         OneTimeCode[]
+  requestedWithdrawals Withdrawal[]     @relation("WithdrawalRequestedBy")
+  cashRefunds          CashRefund[]     @relation("CashRefundCreatedBy")
+}
+
+model OAuthAccount {
+  id                String        @id @default(cuid())
+  provider          OAuthProvider
+  providerAccountId String
+  email             String?
+  userId            String        @db.Uuid
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([provider, providerAccountId])
+  @@unique([userId, provider])
+  @@index([userId])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  familyId  String
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model VerificationToken {
+  id        String                @id @default(cuid())
+  type      VerificationTokenType
+  tokenHash String                @unique
+  userId    String                @db.Uuid
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime              @default(now())
+
+  @@index([userId, type])
+}
+
+// =============================================================================
+// Business & Outlet
+// =============================================================================
+
+model Business {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  legalName String?
+  phone     String?
+  email     String?
+  address   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members        BusinessMember[]
+  outlets        Outlet[]
+  categories     Category[]
+  products       Product[]
+  modifierGroups ModifierGroup[]
+  subscriptions  Subscription[]
+  auditLogs      AuditLog[]
+}
+
+model BusinessMember {
+  id         String       @id @default(uuid()) @db.Uuid
+  businessId String       @db.Uuid
+  userId     String       @db.Uuid
+  role       BusinessRole
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId])
+  @@index([userId])
+}
+
+model Outlet {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @db.Uuid
+  name       String
+  code       String
+  phone      String?
+  address    String?
+  timezone   String   @default("Asia/Jakarta")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  members             OutletMember[]
+  chargeSettings      OutletChargeSetting[]
+  productPrices       OutletProduct[]
+  variantPrices       OutletProductVariant[]
+  tables              RestaurantTable[]
+  orders              Order[]
+  kitchenTickets      KitchenTicket[]
+  payments            Payment[]
+  cashRefunds         CashRefund[]
+  balance             OutletBalance?
+  balanceTransactions OutletBalanceTransaction[]
+  bankAccounts        BankAccount[]
+  withdrawals         Withdrawal[]
+  auditLogs           AuditLog[]
+  counters            OutletCounter[]
+
+  @@unique([businessId, code])
+  @@index([businessId])
+}
+
+model OutletMember {
+  id        String     @id @default(uuid()) @db.Uuid
+  outletId  String     @db.Uuid
+  userId    String     @db.Uuid
+  role      OutletRole
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, userId])
+  @@index([userId])
+}
+
+model OutletChargeSetting {
+  id                String     @id @default(uuid()) @db.Uuid
+  outletId          String     @db.Uuid
+  taxMode           ChargeMode @default(NONE)
+  taxName           String?
+  taxRate           Decimal    @default(0) @db.Decimal(5, 2)
+  serviceChargeMode ChargeMode @default(NONE)
+  serviceChargeName String?
+  serviceChargeRate Decimal    @default(0) @db.Decimal(5, 2)
+  effectiveFrom     DateTime   @default(now())
+  effectiveUntil    DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@index([outletId, effectiveFrom, effectiveUntil])
+}
+
+// Counter nomor order / kitchen ticket per outlet per hari bisnis.
+// Increment di dalam transaction dengan SELECT ... FOR UPDATE (atau upsert
+// + UPDATE ... RETURNING) agar tidak ada nomor ganda saat concurrent.
+model OutletCounter {
+  id        String      @id @default(uuid()) @db.Uuid
+  outletId  String      @db.Uuid
+  type      CounterType
+  // Tanggal bisnis sesuai timezone outlet.
+  date      DateTime    @db.Date
+  lastValue Int         @default(0)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, type, date])
+}
+
+// =============================================================================
+// Katalog Produk
+// =============================================================================
+
+model Category {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @db.Uuid
+  name        String
+  description String?
+  sortOrder   Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  products Product[]
+
+  @@unique([businessId, name])
+  @@index([businessId, active, sortOrder])
+}
+
+model Product {
+  id          String   @id @default(uuid()) @db.Uuid
+  businessId  String   @db.Uuid
+  categoryId  String?  @db.Uuid
+  name        String
+  description String?
+  sku         String?
+  imageUrl    String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  outletPrices   OutletProduct[]
+  variants       ProductVariant[]
+  modifierGroups ProductModifierGroup[]
+  orderItems     OrderItem[]
+
+  // SKU null boleh lebih dari satu (perilaku default PostgreSQL).
+  @@unique([businessId, sku])
+  @@index([businessId])
+  @@index([categoryId])
+}
+
+model OutletProduct {
+  id          String    @id @default(uuid()) @db.Uuid
+  outletId    String    @db.Uuid
+  productId   String    @db.Uuid
+  price       Decimal   @db.Decimal(12, 2)
+  active      Boolean   @default(true)
+  // Ditandai habis untuk tanggal bisnis ini (zona waktu outlet). Besoknya otomatis tersedia lagi.
+  soldOutDate DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  outlet  Outlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, productId])
+  @@index([productId])
+}
+
+model ProductVariant {
+  id        String   @id @default(uuid()) @db.Uuid
+  productId String   @db.Uuid
+  name      String
+  sku       String?
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  outletPrices OutletProductVariant[]
+  orderItems   OrderItem[]
+
+  @@unique([productId, name])
+  @@index([productId])
+}
+
+// Harga absolut varian per outlet; menggantikan OutletProduct.price.
+model OutletProductVariant {
+  id        String   @id @default(uuid()) @db.Uuid
+  outletId  String   @db.Uuid
+  variantId String   @db.Uuid
+  price     Decimal  @db.Decimal(12, 2)
+  active    Boolean  @default(true)
+  // Varian ini habis untuk tanggal bisnis ini (mis. ukuran L saja). Besoknya otomatis tersedia.
+  soldOutDate DateTime? @db.Date
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outlet  Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([outletId, variantId])
+  @@index([variantId])
+}
+
+model ModifierGroup {
+  id           String   @id @default(uuid()) @db.Uuid
+  businessId   String   @db.Uuid
+  name         String
+  minSelection Int      @default(0)
+  maxSelection Int      @default(1)
+  required     Boolean  @default(false)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  options  ModifierOption[]
+  products ProductModifierGroup[]
+
+  @@index([businessId])
+}
+
+model ModifierOption {
+  id              String   @id @default(uuid()) @db.Uuid
+  modifierGroupId String   @db.Uuid
+  name            String
+  // Berlaku sama untuk semua outlet.
+  priceAdjustment Decimal  @default(0) @db.Decimal(12, 2)
+  sortOrder       Int      @default(0)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+
+  orderModifiers OrderItemModifier[]
+
+  @@index([modifierGroupId])
+}
+
+model ProductModifierGroup {
+  id              String   @id @default(uuid()) @db.Uuid
+  productId       String   @db.Uuid
+  modifierGroupId String   @db.Uuid
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  product       Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, modifierGroupId])
+  @@index([modifierGroupId])
+}
+
+// =============================================================================
+// Meja, Order & Dapur
+// =============================================================================
+
+model RestaurantTable {
+  id        String   @id @default(uuid()) @db.Uuid
+  outletId  String   @db.Uuid
+  name      String
+  capacity  Int      @default(2)
+  qrToken   String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+
+  orders Order[]
+
+  @@unique([outletId, name])
+  @@index([outletId])
+}
+
+model Order {
+  id           String      @id @default(uuid()) @db.Uuid
+  outletId     String      @db.Uuid
+  tableId      String?     @db.Uuid
+  createdById  String?     @db.Uuid
+  orderNumber  String
+  orderType    OrderType
+  source       OrderSource
+  customerName String?
+  notes        String?
+  status       OrderStatus @default(PENDING_PAYMENT)
+  subtotal     Decimal     @db.Decimal(12, 2)
+
+  // Snapshot pajak saat order dibuat.
+  taxMode   ChargeMode @default(NONE)
+  taxName   String?
+  taxRate   Decimal    @default(0) @db.Decimal(5, 2)
+  taxAmount Decimal    @default(0) @db.Decimal(12, 2)
+
+  // Snapshot service charge saat order dibuat.
+  serviceChargeMode   ChargeMode @default(NONE)
+  serviceChargeName   String?
+  serviceChargeRate   Decimal    @default(0) @db.Decimal(5, 2)
+  serviceChargeAmount Decimal    @default(0) @db.Decimal(12, 2)
+  discountAmount      Decimal    @default(0) @db.Decimal(12, 2)
+  total               Decimal    @db.Decimal(12, 2)
+  // Total yang sudah dikembalikan tunai di kasir (item batal setelah lunas).
+  refundedAmount      Decimal    @default(0) @db.Decimal(12, 2)
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  outlet    Outlet           @relation(fields: [outletId], references: [id])
+  table     RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  createdBy User?            @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  items          OrderItem[]
+  payments       Payment[]
+  kitchenTickets KitchenTicket[]
+  cashRefunds    CashRefund[]
+
+  @@unique([outletId, orderNumber])
+  @@index([outletId, status, createdAt])
+  @@index([tableId])
+  @@index([createdById])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid()) @db.Uuid
+  orderId   String  @db.Uuid
+  productId String? @db.Uuid
+  variantId String? @db.Uuid
+
+  // Snapshot nama produk agar histori tidak berubah.
+  productName   String
+  variantName   String?
+  quantity      Int
+  // Harga dasar (produk/varian) + total priceAdjustment modifier.
+  unitPrice     Decimal   @db.Decimal(12, 2)
+  // unitPrice * quantity.
+  subtotal      Decimal   @db.Decimal(12, 2)
+  notes         String?
+  // Dapur menandai item ini tidak bisa dibuat (bahan habis) → kasir perlu menindaklanjuti.
+  unavailableAt DateTime?
+  // Item dibatalkan setelah lunas dan uangnya dikembalikan tunai (lihat CashRefund).
+  voidedAt      DateTime?
+  cashRefundId  String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  cashRefund CashRefund?     @relation(fields: [cashRefundId], references: [id], onDelete: SetNull)
+  product    Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  modifiers   OrderItemModifier[]
+  ticketItems KitchenTicketItem[]
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([variantId])
+  @@index([cashRefundId])
+}
+
+// Uang dikembalikan tunai dari laci kasir untuk item yang dibatalkan setelah order lunas
+// (mis. menu ternyata habis). Pembayaran aslinya tetap PAID; saldo online outlet tidak berubah.
+model CashRefund {
+  id          String   @id @default(uuid()) @db.Uuid
+  outletId    String   @db.Uuid
+  orderId     String   @db.Uuid
+  amount      Decimal  @db.Decimal(12, 2)
+  reason      String
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  outlet    Outlet      @relation(fields: [outletId], references: [id])
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdBy User?       @relation("CashRefundCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items     OrderItem[]
+
+  @@index([outletId, createdAt])
+  @@index([orderId])
+  @@index([createdById])
+}
+
+model OrderItemModifier {
+  id               String  @id @default(uuid()) @db.Uuid
+  orderItemId      String  @db.Uuid
+  modifierOptionId String? @db.Uuid
+
+  // Snapshot nama dan harga modifier.
+  name            String
+  priceAdjustment Decimal  @default(0) @db.Decimal(12, 2)
+  quantity        Int      @default(1)
+  createdAt       DateTime @default(now())
+
+  orderItem      OrderItem       @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  modifierOption ModifierOption? @relation(fields: [modifierOptionId], references: [id], onDelete: SetNull)
+
+  @@index([orderItemId])
+  @@index([modifierOptionId])
+}
+
+model KitchenTicket {
+  id           String              @id @default(uuid()) @db.Uuid
+  outletId     String              @db.Uuid
+  orderId      String              @db.Uuid
+  ticketNumber String
+  status       KitchenTicketStatus @default(PENDING)
+  sentAt       DateTime            @default(now())
+  completedAt  DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  items KitchenTicketItem[]
+
+  @@unique([outletId, ticketNumber])
+  @@index([orderId])
+  @@index([outletId, status])
+}
+
+model KitchenTicketItem {
+  id              String                  @id @default(uuid()) @db.Uuid
+  kitchenTicketId String                  @db.Uuid
+  orderItemId     String                  @db.Uuid
+  quantity        Int
+  status          KitchenTicketItemStatus @default(PENDING)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  kitchenTicket KitchenTicket @relation(fields: [kitchenTicketId], references: [id], onDelete: Cascade)
+  orderItem     OrderItem     @relation(fields: [orderItemId], references: [id])
+
+  @@index([kitchenTicketId])
+  @@index([orderItemId])
+}
+
+// =============================================================================
+// Pembayaran
+// =============================================================================
+
+model Payment {
+  id           String        @id @default(uuid()) @db.Uuid
+  outletId     String        @db.Uuid
+  orderId      String        @db.Uuid
+  recordedById String?       @db.Uuid
+  method       PaymentMethod
+  status       PaymentStatus @default(PENDING)
+  amount       Decimal       @db.Decimal(12, 2)
+
+  // Khusus pembayaran tunai.
+  cashReceived Decimal? @db.Decimal(12, 2)
+  changeAmount Decimal? @db.Decimal(12, 2)
+
+  // Informasi dari payment gateway.
+  provider          String?
+  providerReference String?
+  paidAt            DateTime?
+  expiresAt         DateTime?
+  notes             String?
+  checkoutToken     String?
+  checkoutUrl       String?
+  // Uang online masuk untuk order yang sudah lunas/batal → harus dikembalikan manual.
+  refundRequiredAt  DateTime?
+  // Sudah dikembalikan (ditandai super admin, atau notifikasi refund dari gateway).
+  refundedAt        DateTime?
+  refundReference   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  outlet     Outlet @relation(fields: [outletId], references: [id])
+  order      Order  @relation(fields: [orderId], references: [id])
+  recordedBy User?  @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  balanceTransactions OutletBalanceTransaction[]
+
+  // Idempotensi webhook gateway.
+  @@unique([provider, providerReference])
+  @@index([outletId, createdAt])
+  @@index([orderId, status])
+  @@index([recordedById])
+  // Laporan penjualan: pembayaran lunas per outlet dalam rentang tanggal.
+  @@index([outletId, status, paidAt])
+  // Antrean "perlu refund" di panel super admin.
+  @@index([refundRequiredAt, refundedAt])
+}
+
+// =============================================================================
+// Subscription
+// =============================================================================
+
+model Plan {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  code        String   @unique
+  description String?
+  // null = tanpa batas.
+  maxOutlets  Int?
+  maxUsers    Int?
+  features    Json?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  prices        PlanPrice[]
+  subscriptions Subscription[]
+}
+
+model PlanPrice {
+  id             String          @id @default(uuid()) @db.Uuid
+  planId         String          @db.Uuid
+  interval       BillingInterval
+  amount         Decimal         @db.Decimal(12, 2)
+  discountAmount Decimal         @default(0) @db.Decimal(12, 2)
+  currency       String          @default("IDR")
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  subscriptions Subscription[]
+
+  @@unique([planId, interval])
+}
+
+model Subscription {
+  id          String             @id @default(uuid()) @db.Uuid
+  businessId  String             @db.Uuid
+  planId      String             @db.Uuid
+  planPriceId String             @db.Uuid
+  status      SubscriptionStatus @default(PENDING)
+
+  // Snapshot harga saat subscription dibuat.
+  amount             Decimal   @db.Decimal(12, 2)
+  discountAmount     Decimal   @default(0) @db.Decimal(12, 2)
+  currency           String    @default("IDR")
+  startsAt           DateTime?
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelledAt        DateTime?
+  // Pengingat perpanjangan terakhir yang sudah dikirim (7 / 3 / 1 hari sebelum habis).
+  lastReminderDays   Int?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  business  Business  @relation(fields: [businessId], references: [id])
+  plan      Plan      @relation(fields: [planId], references: [id])
+  planPrice PlanPrice @relation(fields: [planPriceId], references: [id])
+
+  payments SubscriptionPayment[]
+
+  @@index([businessId, status])
+  @@index([planId])
+  @@index([planPriceId])
+  // Job siklus langganan: cari ACTIVE/PAST_DUE berdasarkan akhir periode.
+  @@index([status, currentPeriodEnd])
+}
+
+model SubscriptionPayment {
+  id                String                    @id @default(uuid()) @db.Uuid
+  subscriptionId    String                    @db.Uuid
+  amount            Decimal                   @db.Decimal(12, 2)
+  currency          String                    @default("IDR")
+  status            SubscriptionPaymentStatus @default(PENDING)
+  provider          String?
+  providerReference String?
+  paidAt            DateTime?
+  expiresAt         DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id])
+
+  // Idempotensi webhook gateway.
+  @@unique([provider, providerReference])
+  @@index([subscriptionId, status])
+}
+
+// =============================================================================
+// Saldo & Withdrawal
+// =============================================================================
+
+// Saldo internal; bukan bukti dana tersedia di rekening Qrave.
+model OutletBalance {
+  id               String   @id @default(uuid()) @db.Uuid
+  outletId         String   @unique @db.Uuid
+  availableBalance Decimal  @default(0) @db.Decimal(14, 2)
+  pendingBalance   Decimal  @default(0) @db.Decimal(14, 2)
+  currency         String   @default("IDR")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id])
+
+  transactions OutletBalanceTransaction[]
+}
+
+// Append-only ledger.
+model OutletBalanceTransaction {
+  id           String                   @id @default(uuid()) @db.Uuid
+  outletId     String                   @db.Uuid
+  balanceId    String                   @db.Uuid
+  paymentId    String?                  @db.Uuid
+  withdrawalId String?                  @db.Uuid
+  type         BalanceTransactionType
+  status       BalanceTransactionStatus @default(PENDING)
+
+  // Nominal transaksi. Arah debit/kredit ditentukan oleh type.
+  amount      Decimal   @db.Decimal(14, 2)
+  reference   String?
+  description String?
+  // Kapan kredit boleh dipindah ke saldo tersedia (masa tahan dana gateway).
+  availableAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  outlet     Outlet        @relation(fields: [outletId], references: [id])
+  balance    OutletBalance @relation(fields: [balanceId], references: [id])
+  payment    Payment?      @relation(fields: [paymentId], references: [id])
+  withdrawal Withdrawal?   @relation(fields: [withdrawalId], references: [id])
+
+  @@index([outletId, createdAt])
+  @@index([balanceId, createdAt])
+  @@index([paymentId])
+  @@index([withdrawalId])
+  @@index([status, availableAt])
+}
+
+model BankAccount {
+  id                String            @id @default(uuid()) @db.Uuid
+  outletId          String            @db.Uuid
+  bankName          String
+  accountName       String
+  // Disimpan terenkripsi (application layer); tampilkan ter-mask di API.
+  accountNumber     String
+  providerAccountId String?
+  status            BankAccountStatus @default(PENDING_VERIFICATION)
+  isDefault         Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  verifiedAt        DateTime?
+  rejectionReason   String?
+
+  outlet Outlet @relation(fields: [outletId], references: [id])
+
+  withdrawals Withdrawal[]
+
+  @@index([outletId])
+}
+
+model Withdrawal {
+  id            String  @id @default(uuid()) @db.Uuid
+  outletId      String  @db.Uuid
+  bankAccountId String  @db.Uuid
+  requestedById String? @db.Uuid
+  // Gross = nominal yang diminta outlet.
+  amount        Decimal @db.Decimal(14, 2)
+
+  // Fee aktual dari provider payout.
+  adminFee Decimal @default(0) @db.Decimal(14, 2)
+
+  // Net = amount - adminFee.
+  netAmount           Decimal          @db.Decimal(14, 2)
+  status              WithdrawalStatus @default(PENDING)
+  provider            String?
+  gatewayWithdrawalId String?
+  gatewayFeeReference String?
+  requestedAt         DateTime         @default(now())
+  processedAt         DateTime?
+  completedAt         DateTime?
+  failureReason       String?
+  transferReference   String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  outlet       Outlet                     @relation(fields: [outletId], references: [id])
+  bankAccount  BankAccount                @relation(fields: [bankAccountId], references: [id])
+  requestedBy  User?                      @relation("WithdrawalRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  transactions OutletBalanceTransaction[]
+
+  // Idempotensi webhook payout.
+  @@unique([provider, gatewayWithdrawalId])
+  @@index([outletId, status, createdAt])
+  @@index([bankAccountId])
+  @@index([status, createdAt])
+  @@index([requestedById])
+}
+
+// =============================================================================
+// Audit (append-only)
+// =============================================================================
+
+model AuditLog {
+  id         String    @id @default(uuid()) @db.Uuid
+  businessId String?   @db.Uuid
+  outletId   String?   @db.Uuid
+  userId     String?   @db.Uuid
+  actorType  ActorType @default(USER)
+  action     String
+  entity     String
+  entityId   String?
+
+  // Snapshot sebelum dan sesudah perubahan.
+  oldValues   Json?
+  newValues   Json?
+  description String?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  outlet   Outlet?   @relation(fields: [outletId], references: [id], onDelete: SetNull)
+  user     User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([outletId, createdAt])
+  @@index([userId, createdAt])
+  @@index([entity, entityId])
+  // Penampil audit log super admin: terbaru dulu, filter jenis aksi.
+  @@index([createdAt])
+  @@index([action, createdAt])
+}
+
+// Kode OTP 6 digit untuk aksi sensitif (tarik dana, ganti rekening).
+model OneTimeCode {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @db.Uuid
+  purpose   OtpPurpose
+  codeHash  String
+  attempts  Int        @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+}

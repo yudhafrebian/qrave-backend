@@ -1,0 +1,15 @@
+{{#> layout}}
+<p>Halo {{name}},</p>
+<p>Kamu ditambahkan sebagai <strong>{{roleLabel}}</strong> di <strong>{{outletName}}</strong> ({{businessName}}) pada {{appName}}.</p>
+<p>Klik tombol di bawah untuk membuat password dan mengaktifkan akun kamu. Link berlaku {{expiresInDays}} hari dan hanya bisa dipakai sekali.</p>
+<p style="text-align:center;margin:32px 0;">
+  <a href="{{link}}" style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold;">
+    Buat Password
+  </a>
+</p>
+<p style="font-size:13px;color:#71717a;">
+  Kalau tombol tidak berfungsi, salin link ini ke browser:<br>
+  <a href="{{link}}" style="color:#2563eb;word-break:break-all;">{{link}}</a>
+</p>
+<p style="font-size:13px;color:#71717a;">Kalau kamu merasa tidak bekerja di tempat ini, abaikan email ini.</p>
+{{/layout}}
