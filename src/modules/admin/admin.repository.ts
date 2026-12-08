@@ -10,6 +10,8 @@ const publicUserSelect = {
   role: true,
   active: true,
   emailVerifiedAt: true,
+  deletionScheduledAt: true,
+  deletedAt: true,
   createdAt: true,
 } satisfies Prisma.UserSelect;
 
@@ -30,7 +32,7 @@ export const listUsers = async (
       where,
       select: publicUserSelect,
       orderBy: { createdAt: "desc" },
-      ...toSkipTake(params)
+      ...toSkipTake(params),
     }),
     prisma.user.count({ where }),
   ]);
@@ -41,18 +43,22 @@ export const listUsers = async (
 export const findUserById = (id: string) =>
   prisma.user.findUnique({ where: { id }, select: publicUserSelect });
 
-export const setUserActive = (id: string, active: boolean) =>
-  prisma.$transaction(async (tx) => {
-    const user = await tx.user.update({
-      where: { id },
-      data: { active },
-      select: publicUserSelect,
-    });
-    if (!active) {
-      await tx.refreshToken.updateMany({
-        where: { userId: id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
-    return user;
+// Nonaktif → cabut semua refresh token sekaligus.
+export const setUserActive = async (
+  tx: Prisma.TransactionClient,
+  id: string,
+  active: boolean,
+) => {
+  const user = await tx.user.update({
+    where: { id },
+    data: { active },
+    select: publicUserSelect,
   });
+  if (!active) {
+    await tx.refreshToken.updateMany({
+      where: { userId: id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+  return user;
+};

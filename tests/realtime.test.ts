@@ -5,7 +5,7 @@ import { app } from "../src/app";
 import { prisma } from "../src/config/prisma";
 import { signAccessToken } from "../src/lib/token";
 import { closeRealtime, initRealtime } from "../src/realtime/socket";
-import { addOutletMember, createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { addOutletMember, createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { loginAs } from "./helpers/http";
 
 // Server HTTP + Socket.IO sungguhan di port acak.
@@ -60,6 +60,7 @@ const setup = async () => {
   await setPlan(businessId, "PRO");
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
+  await openShift(outletId);
   const O = `/api/v1/outlets/${outletId}`;
 
   const kitchenUser = await createUser({ email: "kitchen@test.com" });
@@ -179,6 +180,7 @@ describe("layar kasir", () => {
   it("dapur menandai item tidak tersedia → kasir menerima cashier:attention + menu:sold-out", async () => {
     const s = await setup();
     const order = await s.posOrder();
+    await s.cashier.post(`${s.O}/orders/${order.id}/payments`).send({ method: "CASH", cashReceived: 20000 });
     const ticket = (await s.kitchen.get(`${s.O}/kitchen/tickets`)).body.data[0];
     const socket = await open(s.cashierToken);
     await joinCashier(socket, s.outletId);
@@ -196,7 +198,6 @@ describe("layar kasir", () => {
     expect(await soldOut).toMatchObject({ productId: s.kopi.id, soldOut: true });
 
     // Manager/owner refund tunai → semua layar kasir tahu order sudah ditindaklanjuti.
-    await s.cashier.post(`${s.O}/orders/${order.id}/payments`).send({ method: "CASH", cashReceived: 20000 });
     const refunded = nextEvent<any>(socket, "cashier:order-refunded");
     await s.owner.post(`${s.O}/orders/${order.id}/cash-refunds`).send({ reason: "Kopi habis" });
     expect(await refunded).toMatchObject({ orderId: order.id, amount: "20000", orderStatus: "CANCELLED", needsAttention: false });

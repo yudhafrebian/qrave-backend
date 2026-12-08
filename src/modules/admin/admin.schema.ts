@@ -11,6 +11,8 @@ export const userIdParamSchema = z.object({
 
 export const updateUserStatusSchema = z.object({
   active: z.boolean(),
+  // Alasan internal, tercatat di audit log.
+  reason: z.string().trim().min(3).max(500).optional(),
 });
 
 export const activateSubscriptionSchema = z.object({

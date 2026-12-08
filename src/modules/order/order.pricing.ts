@@ -1,7 +1,9 @@
-import type { ChargeMode } from "../../generated/prisma/enums";
+import type { ChargeMode, DiscountType } from "../../generated/prisma/enums";
 import {
   calcCharge,
   money,
+  percentOf,
+  roundIDR,
   multiply,
   sum,
   ZERO,
@@ -70,4 +72,48 @@ export const priceOrder = (input: {
     taxAmount,
     total: base.plus(serviceAdded).plus(taxAdded),
   };
+};
+
+// Nominal diskon untuk subtotal tertentu.
+// - PERCENT: subtotal x rate%, dibulatkan ke rupiah (ikut berubah bila item berubah)
+// - AMOUNT / tanpa tipe: nominal tetap, tidak boleh melebihi subtotal
+export const discountFor = (
+  subtotal: MoneyInput,
+  order: { discountType: DiscountType | null; discountRate: MoneyInput | null; discountAmount: MoneyInput },
+): Money => {
+  const sub = money(subtotal);
+  if (order.discountType === "PERCENT" && order.discountRate !== null) {
+    return roundIDR(percentOf(sub, order.discountRate));
+  }
+  const amount = money(order.discountAmount);
+  return amount.greaterThan(sub) ? sub : amount;
+};
+
+// Hitung ulang order dari item yang masih berlaku, memakai snapshot pajak/service order
+// dan aturan diskonnya (dipakai saat item ditambah / dibatalkan / diskon diubah).
+// unitPrice item sudah termasuk modifier. Tanpa item → semua 0.
+export const repriceOrder = (
+  order: {
+    discountType: DiscountType | null;
+    discountRate: MoneyInput | null;
+    discountAmount: MoneyInput;
+    serviceChargeMode: ChargeMode;
+    serviceChargeRate: MoneyInput;
+    taxMode: ChargeMode;
+    taxRate: MoneyInput;
+  },
+  items: { unitPrice: MoneyInput; quantity: number }[],
+) => {
+  const lines = items.map((i) => ({
+    basePrice: i.unitPrice,
+    quantity: i.quantity,
+    modifierPrices: [],
+  }));
+  const subtotal = sum(lines.map((l) => priceLine(l).subtotal));
+  return priceOrder({
+    lines,
+    discount: discountFor(subtotal, order),
+    serviceCharge: { mode: order.serviceChargeMode, rate: order.serviceChargeRate },
+    tax: { mode: order.taxMode, rate: order.taxRate },
+  });
 };

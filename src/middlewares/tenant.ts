@@ -9,6 +9,15 @@ const uuidSchema = z.uuid();
 const unauthenticated = () =>
   new HttpError(401, "unauthenticated", undefined, "Please login first");
 
+// Business disuspend super admin. Hanya untuk anggotanya; orang luar tetap 404.
+export const businessSuspendedError = () =>
+  new HttpError(
+    403,
+    "business_suspended",
+    undefined,
+    "This business has been suspended. Please contact support",
+  );
+
 const readIdParam = (req: Request, name: string): string => {
   const result = uuidSchema.safeParse(req.params[name]);
 
@@ -25,17 +34,13 @@ export const loadBusinessContext = async (
   const businessId = readIdParam(req, "businessId");
 
   const member = await prisma.businessMember.findFirst({
-    where: {
-      businessId,
-      userId: req.user.id,
-      business: {
-        active: true,
-      },
-    },
-    select: { role: true },
+    where: { businessId, userId: req.user.id },
+    select: { role: true, business: { select: { active: true, closedAt: true } } },
   });
 
-  if (!member) throw notFoundError();
+  // Business yang ditutup owner sudah "tidak ada" → 404, sama seperti orang luar.
+  if (!member || member.business.closedAt) throw notFoundError();
+  if (!member.business.active) throw businessSuspendedError();
 
   req.business = { id: businessId, role: member.role };
   next();
@@ -72,12 +77,30 @@ export const resolveOutletAccess = async (userId: string, outletId: string) => {
   };
 };
 
+// Outlet aktif milik business yang disuspend, dan user adalah anggota outlet/business-nya.
+// Dipanggil hanya saat resolveOutletAccess gagal, untuk memilih 403 vs 404.
+export const isSuspendedOutletMember = async (userId: string, outletId: string) =>
+  (await prisma.outlet.count({
+    where: {
+      id: outletId,
+      active: true,
+      business: { active: false, closedAt: null },
+      OR: [
+        { members: { some: { userId } } },
+        { business: { members: { some: { userId } } } },
+      ],
+    },
+  })) > 0;
+
 export const loadOutletContext = async (req: Request, _res: Response, next: NextFunction) => {
   if (!req.user) throw unauthenticated();
   const outletId = readIdParam(req, "outletId");
 
   const access = await resolveOutletAccess(req.user.id, outletId);
-  if (!access) throw notFoundError();
+  if (!access) {
+    if (await isSuspendedOutletMember(req.user.id, outletId)) throw businessSuspendedError();
+    throw notFoundError();
+  }
 
   req.outlet = { ...access.outlet, role: access.outletRole };
   if (access.businessRole) {

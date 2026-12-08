@@ -6,6 +6,7 @@ import { paginated, toSkipTake } from "../../lib/pagination";
 import type { ListBalanceTransactionsQuery } from "./balance.schema";
 import * as repo from "./balance.repository";
 import { HttpError } from "../../lib/errors";
+import { logger } from "../../lib/logger";
 
 type Tx = Prisma.TransactionClient;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -101,8 +102,18 @@ export const settleDueBalances = async (now = new Date()) => {
   let settled = 0;
   let debited = 0;
 
+  // Satu entri gagal tidak menghentikan entri lain; yang gagal dicoba lagi di putaran berikutnya.
+  const attempt = async (entryId: string, run: () => Promise<boolean>) => {
+    try {
+      return await run();
+    } catch (err) {
+      logger.error({ err, entryId }, "jobs: settlement entri gagal");
+      return false;
+    }
+  };
+
   for (const c of await repo.findDueCredits(now, BATCH)) {
-    const ok = await prisma.$transaction(async (tx) => {
+    const ok = await attempt(c.id, () => prisma.$transaction(async (tx) => {
       const balance = await repo.lockBalance(tx, c.outletId);
       const { count } = await repo.setEntryStatus(
         tx,
@@ -116,13 +127,13 @@ export const settleDueBalances = async (now = new Date()) => {
         available: c.amount,
       });
       return true;
-    });
+    }));
     if (ok) settled++;
   }
 
   // Utang refund dilunasi dari saldo tersedia (yang paling lama dulu).
   for (const d of await repo.findOutstandingDebits(BATCH)) {
-    const ok = await prisma.$transaction(async (tx) => {
+    const ok = await attempt(d.id, () => prisma.$transaction(async (tx) => {
       const balance = await repo.lockBalance(tx, d.outletId);
       if (balance.availableBalance.lessThan(d.amount)) return false;
       const { count } = await repo.setEntryStatus(
@@ -136,7 +147,7 @@ export const settleDueBalances = async (now = new Date()) => {
         available: d.amount.negated(),
       });
       return true;
-    });
+    }));
     if (ok) debited++;
   }
 

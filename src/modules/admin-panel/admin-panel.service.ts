@@ -3,7 +3,9 @@ import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { businessDate } from "../../lib/counter";
 import { HttpError } from "../../lib/errors";
 import { money, type MoneyInput } from "../../lib/money";
+import { notifyBusinessOwners } from "../../lib/notify";
 import { paginated } from "../../lib/pagination";
+import { detachBusinessOutlets } from "../../realtime/socket";
 import { getEntitlement } from "../plan/plan.service";
 import * as repo from "./admin-panel.repository";
 import type {
@@ -101,6 +103,87 @@ export const getBusiness = async (id: string) => {
   // Paket yang benar-benar berlaku (termasuk masa tenggang / sudah lewat).
   const entitlement = await getEntitlement(prisma, id);
   return { ...business, entitlement };
+};
+
+// ---------------------------------------------------------------------------
+// Suspend business (penyalahgunaan, tunggakan, permintaan hukum)
+// ---------------------------------------------------------------------------
+// Efek suspend (active=false): semua endpoint business/outlet → 403 business_suspended
+// untuk anggotanya, menu & order QR → 404, layar realtime dikeluarkan dari room.
+// Yang TETAP berjalan: webhook pembayaran yang sedang berlangsung, settlement saldo,
+// expire paket. Data tidak dihapus. Alasan hanya untuk internal (tidak dikirim ke owner).
+
+const businessNotFound = () =>
+  new HttpError(404, "business_not_found", undefined, "Business not found");
+
+// Business yang ditutup owner tidak bisa disuspend / diaktifkan kembali.
+export const businessClosedError = () =>
+  new HttpError(409, "business_closed", undefined, "Business has been closed by its owner");
+
+export const suspendBusiness = async (id: string, reason: string, meta: AuditMeta) => {
+  const { business, outletIds } = await prisma.$transaction(async (tx) => {
+    const before = await repo.lockBusinessStatus(tx, id);
+    if (!before) throw businessNotFound();
+    if (before.closedAt) throw businessClosedError();
+    if (!before.active) {
+      throw new HttpError(409, "business_already_suspended", undefined, "Business is already suspended");
+    }
+    const business = await repo.setBusinessSuspension(tx, id, {
+      active: false,
+      suspendedAt: new Date(),
+      suspendReason: reason,
+    });
+    await writeAudit(tx, {
+      ...meta,
+      action: "business.suspend",
+      entity: "Business",
+      entityId: id,
+      businessId: id,
+      oldValues: { active: true },
+      newValues: { active: false, reason },
+    });
+    return { business, outletIds: await repo.findOutletIds(tx, id) };
+  });
+
+  detachBusinessOutlets(id, outletIds, "business:suspended");
+  await notifyBusinessOwners(id, "Usaha kamu dinonaktifkan sementara", [
+    `Usaha ${business.name} dinonaktifkan sementara oleh tim kami.`,
+    "Selama dinonaktifkan, kasir, layar dapur, menu QR, dan dashboard tidak bisa dipakai. Data dan saldo kamu tetap tersimpan.",
+    "Hubungi tim dukungan untuk informasi lebih lanjut.",
+  ]);
+  return business;
+};
+
+export const unsuspendBusiness = async (id: string, reason: string | undefined, meta: AuditMeta) => {
+  const business = await prisma.$transaction(async (tx) => {
+    const before = await repo.lockBusinessStatus(tx, id);
+    if (!before) throw businessNotFound();
+    if (before.closedAt) throw businessClosedError();
+    if (before.active) {
+      throw new HttpError(409, "business_not_suspended", undefined, "Business is not suspended");
+    }
+    const after = await repo.setBusinessSuspension(tx, id, {
+      active: true,
+      suspendedAt: null,
+      suspendReason: null,
+    });
+    await writeAudit(tx, {
+      ...meta,
+      action: "business.unsuspend",
+      entity: "Business",
+      entityId: id,
+      businessId: id,
+      oldValues: { active: false, suspendedAt: before.suspendedAt, reason: before.suspendReason },
+      newValues: { active: true, ...(reason && { reason }) },
+    });
+    return after;
+  });
+
+  await notifyBusinessOwners(id, "Usaha kamu aktif kembali", [
+    `Usaha ${business.name} sudah diaktifkan kembali.`,
+    "Kasir, layar dapur, menu QR, dan dashboard bisa dipakai lagi seperti biasa.",
+  ]);
+  return business;
 };
 
 // ---------------------------------------------------------------------------

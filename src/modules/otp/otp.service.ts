@@ -14,6 +14,8 @@ const RESEND_COOLDOWN_MS = 60 * 1000;
 const PURPOSE_LABEL: Record<OtpPurpose, string> = {
   WITHDRAWAL: "penarikan dana",
   BANK_ACCOUNT: "mengubah rekening pencairan",
+  ACCOUNT_DELETION: "menghapus akun",
+  BUSINESS_CLOSE: "menutup usaha",
 };
 
 const scope = (userId: string, purpose: OtpPurpose) => `${userId}:${purpose}`;

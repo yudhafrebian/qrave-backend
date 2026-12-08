@@ -31,6 +31,8 @@ import {
 } from "./modules/report/report.routes";
 import { outletBankAccountRouter } from "./modules/bank-account/bank-account.routes";
 import { outletWithdrawalRouter } from "./modules/withdrawal/withdrawal.routes";
+import { outletReceiptRouter } from "./modules/receipt/receipt.routes";
+import { outletShiftRouter } from "./modules/shift/shift.routes";
 
 export const api = Router();
 
@@ -54,6 +56,8 @@ api.use("/outlets", outletBalanceRouter);
 api.use("/outlets", outletReportRouter);
 api.use("/outlets", outletBankAccountRouter);
 api.use("/outlets", outletWithdrawalRouter);
+api.use("/outlets", outletReceiptRouter);
+api.use("/outlets", outletShiftRouter);
 api.use("/public", publicTableRouter);
 api.use("/public", publicOrderRouter);
 api.use("/public", publicPaymentRouter);

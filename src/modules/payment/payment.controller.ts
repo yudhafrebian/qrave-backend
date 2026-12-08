@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { auditMetaFromReq } from "../../lib/audit";
 import { parseIdOr404 } from "../../lib/validation";
 import { notFoundError } from "../../lib/errors";
+import { idempotencyFrom, markReplayed } from "../../lib/idempotency";
 import { qrTokenSchema } from "../table/table.schema";
 import * as service from "./payment.service";
 
@@ -14,10 +15,18 @@ const outletFrom = (req: Request): service.OutletRef => ({
 
 export const RecordPayment = async (req: Request, res: Response) => {
   const orderId = parseIdOr404(req.params.orderId);
-  const data = await service.recordPayment(outletFrom(req), orderId, req.body, {
-    userId: req.user!.id,
-    meta: auditMetaFromReq(req),
+  const idem = idempotencyFrom(req, `payment.record:${req.outlet!.id}`, {
+    orderId,
+    body: req.body,
   });
+  const data = await service.recordPayment(
+    outletFrom(req),
+    orderId,
+    req.body,
+    { userId: req.user!.id, meta: auditMetaFromReq(req) },
+    idem,
+  );
+  markReplayed(res, idem);
   res.status(201).send({ success: true, data });
 };
 
@@ -34,12 +43,18 @@ export const RefundPayment = async (req: Request, res: Response) => {
 
 export const CreateCashRefund = async (req: Request, res: Response) => {
   const orderId = parseIdOr404(req.params.orderId);
+  const idem = idempotencyFrom(req, `order.cash-refund:${req.outlet!.id}`, {
+    orderId,
+    body: req.body,
+  });
   const data = await service.createCashRefund(
     outletFrom(req),
     orderId,
     req.body,
     auditMetaFromReq(req),
+    idem,
   );
+  markReplayed(res, idem);
   res.status(201).send({ success: true, data });
 };
 

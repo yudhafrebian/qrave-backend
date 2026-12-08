@@ -24,6 +24,24 @@ export const GetBusiness = async (req: Request, res: Response) => {
   res.status(200).send({ success: true, data });
 };
 
+export const SuspendBusiness = async (req: Request, res: Response) => {
+  const data = await service.suspendBusiness(
+    parseIdOr404(req.params.id),
+    req.body.reason,
+    auditMetaFromReq(req),
+  );
+  res.status(200).send({ success: true, data });
+};
+
+export const UnsuspendBusiness = async (req: Request, res: Response) => {
+  const data = await service.unsuspendBusiness(
+    parseIdOr404(req.params.id),
+    req.body.reason,
+    auditMetaFromReq(req),
+  );
+  res.status(200).send({ success: true, data });
+};
+
 export const ListNeedsRefund = async (req: Request, res: Response) => {
   const query = parseOrThrow(needsRefundQuerySchema, req.query);
   const result = await service.listNeedsRefund(query);

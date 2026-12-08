@@ -24,6 +24,8 @@ import {
 
 import * as repo from "./auth.repository";
 import { AuthTokens, SessionMeta } from "./auth.types";
+import type { AuditMeta } from "../../lib/audit";
+import { cancelPendingDeletion } from "../account/account.service";
 import { GoogleProfile, verifyGoogleIdToken } from "../../lib/google";
 
 const invalidCredential = () =>
@@ -215,6 +217,12 @@ export const refreshSession = async (
 
 const dummyHash = hashPassword("dummy-password-not-used");
 
+const auditMeta = (userId: string, meta: SessionMeta): AuditMeta => ({
+  userId,
+  ipAddress: meta.ip,
+  userAgent: meta.userAgent,
+});
+
 export const login = async (
   email: string,
   password: string,
@@ -228,6 +236,9 @@ export const login = async (
   if (!user || !isPasswordValid || !user.active) throw invalidCredential();
   if (!user.emailVerifiedAt) throw emailNotVerified();
 
+  // Login selama masa tunggu hapus akun = batal menghapus.
+  const deletionCancelled = await cancelPendingDeletion(user, auditMeta(user.id, meta));
+
   return {
     tokens: await createSession(user.id, meta),
     user: {
@@ -235,6 +246,7 @@ export const login = async (
       email: user.email,
       name: user.name,
       role: user.role as Role,
+      deletionCancelled,
     },
   };
 };
@@ -419,6 +431,8 @@ export const loginWithGoogle = async (
 
   if (!user.active) throw accountDisabled();
 
+  const deletionCancelled = await cancelPendingDeletion(user, auditMeta(user.id, meta));
+
   return {
     tokens: await createSession(user.id, meta),
     user: {
@@ -426,6 +440,7 @@ export const loginWithGoogle = async (
       email: user.email,
       name: user.name,
       role: user.role as Role,
+      deletionCancelled,
     },
   };
 };

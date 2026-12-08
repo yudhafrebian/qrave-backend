@@ -26,6 +26,8 @@ Ketiga relasi auth ini memakai `onDelete: Cascade`. Menghapus user otomatis meng
 | `passwordHash` | String? | Hash bcrypt. `null` = user tanpa password (Google-only) |
 | `active` | Boolean, default `true` | `false` = tidak bisa login, dan semua sesinya mati |
 | `role` | `Role`, default `USER` | |
+| `deletionRequestedAt` / `deletionScheduledAt` | DateTime? | Hapus akun diminta / jadwal anonimisasi (+30 hari). Terisi = akun tidak bisa dipakai; login membatalkan. Lihat [33](33-hapus-akun-data-pribadi.md) |
+| `deletedAt` | DateTime? | Akun sudah dianonimkan (email `deleted-<id>@deleted.invalid`, nama "Pengguna dihapus") |
 | `createdAt` / `updatedAt` | DateTime | Otomatis |
 
 ### `RefreshToken`
@@ -113,10 +115,11 @@ Aturan umum dari komentar di atas schema:
 
 | Model | Tujuan | Kolom penting |
 |---|---|---|
-| `Business` | Tenant utama (satu usaha) | `slug` unique, `active` |
+| `Business` | Tenant utama (satu usaha) | `slug` unique, `active`. `suspendedAt`/`suspendReason` terisi saat disuspend super admin, `closedAt` saat ditutup owner (keduanya `active = false`) |
 | `BusinessMember` | Akses level business | `role` (`OWNER`/`ADMIN`), unique `[businessId, userId]` |
 | `Outlet` | Cabang dari business | `code` unique per business, `timezone` (default `Asia/Jakarta`, dipakai untuk tanggal bisnis), `active` |
 | `OutletMember` | Staf outlet | `role` (`MANAGER`/`CASHIER`/`KITCHEN_STAFF`), unique `[outletId, userId]` |
+| `OutletReceiptSetting` | Pengaturan struk per outlet (satu baris, `outletId` = PK) | `header`, `footer`, `paperWidth` (58/80), `taxId`. Lihat [31](31-struk-cetak.md) |
 | `OutletChargeSetting` | Pajak & service charge outlet | `taxMode`/`serviceChargeMode` (`NONE`/`INCLUDED`/`ADDED`), `taxRate`, `serviceChargeRate`, `effectiveFrom`, `effectiveUntil` (riwayat setting) |
 
 Staf yang ditambahkan dengan email baru dibuat sebagai `User` tanpa `passwordHash`. Staf membuat password lewat link (token `PASSWORD_RESET`).
@@ -139,7 +142,7 @@ Staf yang ditambahkan dengan email baru dibuat sebagai `User` tanpa `passwordHas
 | Model | Tujuan | Kolom penting |
 |---|---|---|
 | `RestaurantTable` | Meja outlet | `qrToken` unique (isi QR), unique `[outletId, name]`, `active` |
-| `Order` | Pesanan | `orderNumber` unique per outlet, `source` (`QR`/`POS`), `orderType`, `status`, `subtotal`, snapshot pajak & service charge (`taxMode`, `taxRate`, `taxAmount`, dan seterusnya), `total`, `refundedAmount` (total refund tunai) |
+| `Order` | Pesanan | `orderNumber` unique per outlet, `source` (`QR`/`POS`), `orderType`, `status`, `subtotal`, snapshot pajak & service charge (`taxMode`, `taxRate`, `taxAmount`, dan seterusnya), `total`, `refundedAmount` (total refund tunai), `receiptPrintCount` (berapa kali struk lunas dicetak), diskon manual (`discountType` `AMOUNT`/`PERCENT`, `discountRate`, `discountReason`, `discountedById`) |
 | `OrderItem` | Baris pesanan | Snapshot `productName`/`variantName`, `unitPrice` (= harga dasar + total `priceAdjustment`), `subtotal` (= `unitPrice` × `quantity`), `unavailableAt` (dapur menandai tidak bisa dibuat), `voidedAt` + `cashRefundId` (sudah direfund tunai) |
 | `OrderItemModifier` | Modifier yang dipilih | Snapshot `name` dan `priceAdjustment` |
 
@@ -157,6 +160,8 @@ Order dari QR dibuat `PENDING_PAYMENT` (wajib bayar dulu). Order dari POS langsu
 | Model | Tujuan | Kolom penting |
 |---|---|---|
 | `Payment` | Pembayaran order (kasir atau gateway) | `method`, `status`, `amount`, `cashReceived`/`changeAmount` (tunai), `provider` + `providerReference` (unique, untuk idempotensi webhook), `checkoutToken`/`checkoutUrl` (Snap), `refundRequiredAt` (uang online masuk untuk order yang sudah lunas/batal, harus dikembalikan manual), `refundedAt`, `refundReference` |
+| `CashShift` | Shift kasir (satu laci per outlet, maksimal satu `OPEN`) | `openingCash`, `expectedCash`/`countedCash`/`difference` saat tutup, `openedById`/`closedById`. Lihat [32](32-shift-kasir.md) |
+| `CashMovement` | Kas masuk/keluar di luar penjualan | `shiftId`, `type` (`CASH_IN`/`CASH_OUT`), `amount`, `reason` |
 | `CashRefund` | Uang dikembalikan tunai dari laci kasir untuk item yang batal setelah lunas | `amount`, `reason`, `items` (lewat `OrderItem.cashRefundId`). Pembayaran aslinya tetap `PAID`, saldo online outlet tidak berubah |
 
 ### Paket & langganan
@@ -185,6 +190,7 @@ Isi `Plan` dan `PlanPrice` berasal dari `PLAN_DEFINITIONS` di `src/modules/plan/
 |---|---|---|
 | `OneTimeCode` | Kode OTP 6 digit untuk aksi sensitif | `purpose` (`WITHDRAWAL`/`BANK_ACCOUNT`), `codeHash` (kode asli tidak disimpan), `attempts`, `expiresAt`, `usedAt` |
 | `AuditLog` | Jejak perubahan, **append-only** | `businessId`/`outletId`/`userId` (SetNull), `actorType` (`USER`/`SYSTEM`), `action`, `entity`, `entityId`, `oldValues`/`newValues` (JSON), `ipAddress`, `userAgent` |
+| `IdempotencyKey` | Respons tersimpan untuk header `Idempotency-Key` (order, pembayaran, refund tunai) | unique `[scope, key]`, `requestHash` (sha256 isi request), `response` (JSON), `createdAt`. Baris dibuat di transaksi yang sama dengan datanya; dihapus job setelah 7 hari. Lihat [10](10-referensi-api.md#header-idempotency-key-aman-dikirim-ulang) |
 | `OutletCounter` | Nomor urut order & tiket dapur per outlet per tanggal bisnis | unique `[outletId, type, date]`, `lastValue`. Dinaikkan dengan `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` di dalam transaction (`src/lib/counter.ts`), hasilnya mis. `ORD-261130-0007` |
 
 ## Constraint di migration SQL (tidak ada di schema)
@@ -200,12 +206,14 @@ Prisma schema tidak bisa menulis partial unique index dan CHECK constraint. Atur
 | `OutletBalance_availableBalance_nonnegative`, `OutletBalance_pendingBalance_nonnegative` | `CHECK (... >= 0)` | `qrave_core_schema` | Saldo tidak boleh minus. Pengaman kedua selain row locking (`SELECT ... FOR UPDATE`) di service |
 | `BankAccount_outletId_active_key` | Unique `("outletId") WHERE "status" IN ('PENDING_VERIFICATION', 'VERIFIED')` | `withdrawal_otp` | 1 rekening aktif per outlet |
 | `Withdrawal_outletId_active_key` | Unique `("outletId") WHERE "status" IN ('PENDING', 'PROCESSING')` | `withdrawal_otp` | 1 penarikan berjalan per outlet |
+| `CashShift_one_open_per_outlet` | Unique `("outletId") WHERE "status" = 'OPEN'` | `cash_shift_discount` | 1 shift buka per outlet. Dua kasir yang membuka bersamaan → yang kedua `409 shift_already_open` |
+| `CashShift_openingCash_check`, `CashMovement_amount_check`, `Order_discountRate_check` | `CHECK` modal ≥ 0, kas masuk/keluar > 0, diskon persen 0–100 | `cash_shift_discount` | Pengaman kedua selain validasi Zod |
 
 Pelanggaran index ini muncul sebagai `409 conflict` (Prisma `P2002`) kalau lolos dari cek di service.
 
 SQL manual lain:
 - `admin_panel` berisi backfill: `UPDATE "Payment" SET "refundRequiredAt" = "updatedAt" WHERE "notes" LIKE 'NEEDS_REFUND%'`. Sebelumnya kasus "perlu refund" hanya ditandai di `notes`.
-- Row lock memakai raw SQL di repository (`SELECT ... FOR UPDATE` pada `Business`, `Outlet`, `Order`, `OutletBalance`, `KitchenTicket`, `SubscriptionPayment`). Ini bukan migrasi, tapi bagian dari cara data dijaga tetap konsisten.
+- Row lock memakai raw SQL di repository (`SELECT ... FOR UPDATE` pada `Business`, `Outlet`, `Order`, `OutletBalance`, `KitchenTicket`, `SubscriptionPayment`), serta `FOR SHARE`/`FOR UPDATE` pada `CashShift` (lihat [32](32-shift-kasir.md#keamanan-data-saat-paralel)). Ini bukan migrasi, tapi bagian dari cara data dijaga tetap konsisten.
 
 ## Enum
 
@@ -312,6 +320,11 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261204064900_admin_panel` | `refundRequiredAt`, `refundedAt`, `refundReference` di `Payment`, index audit log dan antrean refund, backfill dari `notes` |
 | `20261204074419_sold_out_cash_refund` | Tabel `CashRefund`, `refundedAmount` di `Order`, `unavailableAt`/`voidedAt`/`cashRefundId` di `OrderItem`, `soldOutDate` di `OutletProduct` |
 | `20261204092640_variant_sold_out` | `soldOutDate` di `OutletProductVariant` |
+| `20261207083356_idempotency_key` | Tabel `IdempotencyKey` |
+| `20261207091449_receipt` | Tabel `OutletReceiptSetting`, kolom `receiptPrintCount` di `Order` |
+| `20261208032634_cash_shift_discount` | Tabel `CashShift` dan `CashMovement`, `shiftId`/`refundShiftId` di `Payment`, `shiftId` di `CashRefund`, kolom diskon manual di `Order`, plus partial unique dan CHECK di bawah |
+| `20261208044636_business_suspend` | Kolom `suspendedAt` dan `suspendReason` di `Business` |
+| `20261208062044_account_deletion` | `deletionRequestedAt`/`deletionScheduledAt`/`deletedAt` (+ index) di `User`, `closedAt` di `Business` + CHECK `Business_closed_inactive_check`, `OtpPurpose` `ACCOUNT_DELETION` & `BUSINESS_CLOSE` |
 
 ### Jangan lupa `prisma generate`
 
@@ -361,7 +374,14 @@ Jangan membuat atau mengubah struktur tabel secara manual lewat DBeaver. Selalu 
 
 ## Pembersihan data
 
-Belum ada pembersihan otomatis. Job terjadwal di `src/jobs/scheduler.ts` hanya menjalankan settlement saldo dan siklus langganan (lihat [30-job-terjadwal.md](30-job-terjadwal.md)). Untuk aplikasi yang berjalan lama, jalankan secara berkala (cron, scheduled job):
+Yang otomatis (job terjadwal, lihat [30-job-terjadwal.md](30-job-terjadwal.md)):
+
+- `IdempotencyKey` lebih dari 7 hari dihapus.
+- `RefreshToken` yang kedaluwarsa/dicabut lebih dari 30 hari dihapus.
+- `Order.customerName` serta `AuditLog.ipAddress`/`userAgent` lebih dari 365 hari dikosongkan.
+- Akun yang masa tunggu hapusnya habis dianonimkan.
+
+Detail tiga yang terakhir: [33 · Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md). Untuk tabel di bawah, jalankan secara berkala (cron, scheduled job):
 
 ```sql
 DELETE FROM "RefreshToken"
@@ -384,7 +404,7 @@ Kode OTP lama juga bisa dibersihkan:
 DELETE FROM "OneTimeCode" WHERE "expiresAt" < now() - interval '1 day';
 ```
 
-Jangan pernah menghapus isi `OutletBalanceTransaction` dan `AuditLog`. Keduanya append-only.
+Jangan pernah menghapus isi `OutletBalanceTransaction` dan `AuditLog`. Keduanya append-only. Satu-satunya pengecualian di `AuditLog` adalah kewajiban data pribadi: IP/user agent dikosongkan dan email user yang dihapus diganti `[dihapus]`; barisnya sendiri tidak pernah dihapus.
 
 ## Database untuk test
 

@@ -3,6 +3,8 @@ import helmet from "helmet";
 import cors from "cors";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
+import { pingRedis } from "./config/redis";
+import { REPLAYED_HEADER } from "./lib/idempotency";
 import { logger } from "./lib/logger";
 import cookieParser from "cookie-parser";
 import { notFoundError } from "./lib/errors";
@@ -12,7 +14,14 @@ import { api } from "./routes";
 export const app = express();
 app.set("trust proxy", env.TRUST_PROXY);
 app.use(helmet());
-app.use(cors({ origin: env.WEB_ORIGIN, credentials: true }));
+app.use(
+  cors({
+    origin: env.WEB_ORIGIN,
+    credentials: true,
+    // Supaya frontend bisa membaca header respons ini.
+    exposedHeaders: [REPLAYED_HEADER],
+  }),
+);
 app.use(
   express.json({
     limit: "100kb",
@@ -23,13 +32,18 @@ app.use(
 );
 app.use(cookieParser());
 
+// Dipakai load balancer / platform untuk cek instance sehat.
+// redis: "disabled" bila REDIS_URL kosong; "down" membuat instance dianggap tidak sehat.
 app.get("/api/health", async (_req, res) => {
+  const redis = await pingRedis();
   try {
     await prisma.$queryRaw`SELECT 1`;
-    res.status(200).send({ ok: true, db: "up" });
+    const ok = redis !== "down";
+    if (!ok) logger.error("health check: redis is down");
+    res.status(ok ? 200 : 503).send({ ok, db: "up", redis });
   } catch (error) {
     logger.error({ err: error }, "health check: database is down");
-    res.status(500).send({ ok: false, db: "down" });
+    res.status(503).send({ ok: false, db: "down", redis });
   }
 });
 

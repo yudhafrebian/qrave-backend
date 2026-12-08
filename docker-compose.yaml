@@ -16,5 +16,19 @@ services:
       timeout: 5s
       retries: 10
 
+  # Opsional: hanya untuk mencoba mode banyak instance (REDIS_URL=redis://localhost:6379).
+  # Jalankan dengan: docker compose --profile scale up -d
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    profiles: ["scale"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   pgdata:

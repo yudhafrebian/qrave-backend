@@ -123,10 +123,19 @@ export const assertCanAddUser = async (
 // Subscription
 // ---------------------------------------------------------------------------
 
+// Tanggal yang tidak ada di bulan tujuan dibulatkan ke akhir bulan, bukan meluber
+// ke bulan berikutnya: 31 Jan + 1 bulan = 28/29 Feb (bukan 3 Mar), 29 Feb + 1 tahun = 28 Feb.
+// Dihitung dalam UTC supaya hasilnya tidak bergantung pada zona waktu server.
 export const addInterval = (from: Date, interval: BillingInterval): Date => {
+  const months = interval === "MONTHLY" ? 1 : 12;
   const d = new Date(from);
-  if (interval === "MONTHLY") d.setMonth(d.getMonth() + 1);
-  else d.setFullYear(d.getFullYear() + 1);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  const lastDay = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  d.setUTCDate(Math.min(day, lastDay));
   return d;
 };
 

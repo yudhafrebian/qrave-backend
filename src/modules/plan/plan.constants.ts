@@ -10,11 +10,12 @@ export const RENEWAL_REMINDER_DAYS = [7, 3, 1] as const;
 export const GRACE_PERIOD_DAYS = 3;
 
 // Daftar flag fitur yang dikenal aplikasi. Tambah di sini dulu sebelum dipakai.
+// Penarikan dana sengaja BUKAN fitur paket: saldo adalah uang milik outlet, jadi tetap
+// bisa ditarik walau paket turun ke Free. Yang dibatasi paket cukup pemasukan online-nya.
 export const FEATURES = [
   "qrOrdering",
   "onlinePayment",
   "kds",
-  "withdrawal",
   "advancedReports",
 ] as const;
 
@@ -47,7 +48,6 @@ export const PLAN_DEFINITIONS: PlanDefinition[] = [
       qrOrdering: true,
       onlinePayment: false,
       kds: false,
-      withdrawal: false,
       advancedReports: false,
     },
     prices: [{ interval: "MONTHLY", amount: 0 }],
@@ -62,7 +62,6 @@ export const PLAN_DEFINITIONS: PlanDefinition[] = [
       qrOrdering: true,
       onlinePayment: true,
       kds: true,
-      withdrawal: true,
       advancedReports: false,
     },
     prices: [
@@ -80,7 +79,6 @@ export const PLAN_DEFINITIONS: PlanDefinition[] = [
       qrOrdering: true,
       onlinePayment: true,
       kds: true,
-      withdrawal: true,
       advancedReports: true,
     },
     prices: [

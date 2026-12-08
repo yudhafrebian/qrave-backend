@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import * as authService from "./auth.service";
+import { requestAccountDeletion } from "../account/account.service";
+import { auditMetaFromReq } from "../../lib/audit";
 import {
   ACCESS_COOKIE,
   ACCESS_TTL_SECONDS,
@@ -137,6 +139,13 @@ export const GoogleLogin = async (req: Request, res: Response) => {
   );
   setAuthCookies(res, tokens);
   res.status(200).send({ success: true, code: "login_success", data: user });
+};
+
+// Hapus akun: dijadwalkan +30 hari, sesi langsung dicabut & cookie dihapus.
+export const RequestDeletion = async (req: Request, res: Response) => {
+  const data = await requestAccountDeletion(req.user!, req.body.otpCode, auditMetaFromReq(req));
+  clearAuthCookies(res);
+  res.status(202).send({ success: true, data });
 };
 
 export const Me = async (req: Request, res: Response) => {

@@ -3,6 +3,12 @@ import type { Prisma } from "../../generated/prisma/client";
 import type { PaymentMethod } from "../../generated/prisma/enums";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError, notFoundError } from "../../lib/errors";
+import {
+  claimIdempotencyKey,
+  findStoredResponse,
+  saveIdempotentResponse,
+  type Idempotency,
+} from "../../lib/idempotency";
 import { logger } from "../../lib/logger";
 import {
   getActiveGateway,
@@ -11,11 +17,12 @@ import {
   type GatewayStatus,
 } from "../../lib/payment-gateway";
 import { money, ZERO } from "../../lib/money";
-import { priceLine, priceOrder } from "../order/order.pricing";
+import { repriceOrder } from "../order/order.pricing";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getEntitlement } from "../plan/plan.service";
 import { resolvePublicTable } from "../table/table.service";
 import { emitToCashier } from "../../realtime/socket";
+import { currentShiftId, requireOpenShift } from "../shift/shift.service";
 import {
   MANUAL_METHODS,
   type CashRefundInput,
@@ -49,13 +56,26 @@ const PAYABLE = [
 // Catat pembayaran manual (lunas sekaligus, tanpa split bill)
 // ---------------------------------------------------------------------------
 
+type RecordedPayment = {
+  payment: Awaited<ReturnType<typeof repo.createPayment>>;
+  order: { id: string; orderNumber: string; status: string };
+};
+
 export const recordPayment = async (
   outlet: OutletRef,
   orderId: string,
   input: RecordPaymentInput,
   actor: { userId: string; meta: AuditMeta },
-) => {
+  idem: Idempotency | null = null,
+): Promise<RecordedPayment> => {
+  // Request ulang (mis. koneksi putus setelah tercatat): jawab dari simpanan,
+  // bukan 409 order_already_paid.
+  const stored = await findStoredResponse<RecordedPayment>(idem);
+  if (stored) return stored;
+
   const result = await prisma.$transaction(async (tx) => {
+    const replay = await claimIdempotencyKey<RecordedPayment>(tx, idem);
+    if (replay) return { replay };
     // Lock dulu, baru baca: request paralel untuk order yang sama antre di sini.
     await repo.lockOrder(tx, orderId);
     const order = ensureFound(await repo.findOrder(tx, outlet.id, orderId));
@@ -77,6 +97,16 @@ export const recordPayment = async (
         "Order is already paid",
       );
     }
+    // Dapur menandai item tidak tersedia: hapus dulu item itu (void-items) supaya
+    // pelanggan tidak membayar menu yang tidak bisa dibuat.
+    if (await repo.hasUnresolvedUnavailableItems(tx, orderId)) {
+      throw new HttpError(
+        409,
+        "order_needs_attention",
+        undefined,
+        "Remove unavailable items before recording the payment",
+      );
+    }
 
     // Tunai: uang diterima harus cukup, kembalian dihitung server.
     let cashReceived = null;
@@ -94,10 +124,18 @@ export const recordPayment = async (
       changeAmount = cashReceived.minus(order.total);
     }
 
+    // Tunai masuk ke laci → wajib ada shift kasir yang buka. Non-tunai ikut dicatat
+    // ke shift bila ada (untuk rekap shift).
+    const shiftId =
+      input.method === "CASH"
+        ? await requireOpenShift(tx, outlet.id)
+        : await currentShiftId(tx, outlet.id);
+
     const now = new Date();
     const payment = await repo.createPayment(tx, {
       outletId: outlet.id,
       orderId,
+      shiftId,
       recordedById: actor.userId,
       method: input.method,
       status: "PAID",
@@ -131,22 +169,22 @@ export const recordPayment = async (
       },
     });
 
-    return {
-      placed: placed > 0,
+    const response: RecordedPayment = {
       payment,
-      closedOnline,
       order: {
         id: order.id,
         orderNumber: order.orderNumber,
         status: placed > 0 ? "PLACED" : order.status,
       },
     };
+    await saveIdempotentResponse(tx, idem, response);
+    return { placed: placed > 0, closedOnline, response };
   });
 
+  if ("replay" in result) return result.replay!;
   if (result.placed) await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(result.closedOnline);
-  const { placed: _placed, closedOnline: _closed, ...response } = result;
-  return response;
+  return result.response;
 };
 
 // ---------------------------------------------------------------------------
@@ -201,8 +239,12 @@ export const refundPayment = async (
       );
     }
 
+    // Uang tunai dikembalikan dari laci shift yang sedang buka.
+    const refundShiftId =
+      payment.method === "CASH" ? await requireOpenShift(tx, outlet.id) : null;
     const refunded = await repo.setPaymentStatus(tx, payment.id, {
       status: "REFUNDED",
+      refundShiftId,
     });
     if (payment.order.status !== "CANCELLED")
       await repo.cancelOrder(tx, payment.orderId);
@@ -243,37 +285,21 @@ export const refundPayment = async (
 // - Semua item batal → order CANCELLED.
 // ---------------------------------------------------------------------------
 
-const remainingTotal = (
-  order: NonNullable<Awaited<ReturnType<typeof repo.findOrderForCashRefund>>>,
-  remaining: { unitPrice: Prisma.Decimal; quantity: number }[],
-) => {
-  if (remaining.length === 0) return ZERO;
-  const lines = remaining.map((i) => ({
-    basePrice: i.unitPrice,
-    quantity: i.quantity,
-    modifierPrices: [],
-  }));
-  const subtotal = lines
-    .map((l) => priceLine(l).subtotal)
-    .reduce((a, b) => a.plus(b), ZERO);
-  return priceOrder({
-    lines,
-    // Diskon tidak boleh melebihi subtotal yang tersisa.
-    discount: money(order.discountAmount).greaterThan(subtotal)
-      ? subtotal
-      : order.discountAmount,
-    serviceCharge: { mode: order.serviceChargeMode, rate: order.serviceChargeRate },
-    tax: { mode: order.taxMode, rate: order.taxRate },
-  }).total;
-};
 
 export const createCashRefund = async (
   outlet: OutletRef,
   orderId: string,
   input: CashRefundInput,
   meta: AuditMeta,
+  idem: Idempotency | null = null,
 ) => {
+  // Request ulang: uang tidak boleh keluar dari laci dua kali.
+  const stored = await findStoredResponse<CashRefundResult>(idem);
+  if (stored) return stored;
+
   const result = await prisma.$transaction(async (tx) => {
+    const replay = await claimIdempotencyKey<CashRefundResult>(tx, idem);
+    if (replay) return { replay };
     await repo.lockOrder(tx, orderId);
     const order = ensureFound(
       await repo.findOrderForCashRefund(tx, outlet.id, orderId),
@@ -306,13 +332,16 @@ export const createCashRefund = async (
     const remaining = live.filter((i) => !targetIds.has(i.id));
 
     const before = money(order.total).minus(order.refundedAmount);
-    const after = remainingTotal(order, remaining);
+    const after = repriceOrder(order, remaining).total;
     const amount = before.greaterThan(after) ? before.minus(after) : ZERO;
     const now = new Date();
 
+    // Uang keluar dari laci → wajib ada shift kasir yang buka.
+    const shiftId = await requireOpenShift(tx, outlet.id);
     const refund = await repo.createCashRefund(tx, {
       outletId: outlet.id,
       orderId,
+      shiftId,
       amount,
       reason: input.reason,
       createdById: meta.userId ?? null,
@@ -341,7 +370,7 @@ export const createCashRefund = async (
       description: input.reason,
     });
 
-    return {
+    const response = {
       refund: {
         id: refund.id,
         amount: refund.amount,
@@ -356,19 +385,34 @@ export const createCashRefund = async (
       },
       order: updated,
     };
+    await saveIdempotentResponse(tx, idem, response);
+    return { response };
   });
+  if ("replay" in result) return result.replay!;
 
   // Setelah commit: layar dapur menghapus item / tiket yang batal,
   // layar kasir lain memperbarui tanda "perlu ditindaklanjuti".
+  const { response } = result;
   await publishOrderTickets(outlet.id, orderId);
   emitToCashier(outlet.id, "cashier:order-refunded", {
     orderId,
-    refundId: result.refund.id,
-    amount: result.refund.amount,
-    orderStatus: result.order.status,
+    refundId: response.refund.id,
+    amount: response.refund.amount,
+    orderStatus: response.order.status,
     needsAttention: await repo.hasUnresolvedUnavailableItems(prisma, orderId),
   });
-  return result;
+  return response;
+};
+
+type CashRefundResult = {
+  refund: {
+    id: string;
+    amount: Prisma.Decimal;
+    reason: string;
+    createdAt: Date;
+    items: { id: string; productName: string; variantName: string | null; quantity: number }[];
+  };
+  order: Awaited<ReturnType<typeof repo.addOrderRefund>>;
 };
 
 // ---------------------------------------------------------------------------

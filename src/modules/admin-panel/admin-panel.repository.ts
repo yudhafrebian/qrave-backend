@@ -128,6 +128,8 @@ export const listBusinesses = async (q: ListBusinessesQuery) => {
         name: true,
         slug: true,
         active: true,
+        suspendedAt: true,
+        closedAt: true,
         createdAt: true,
         members: {
           where: { role: "OWNER" },
@@ -142,6 +144,30 @@ export const listBusinesses = async (q: ListBusinessesQuery) => {
   return { items, total };
 };
 
+export const businessStatusSelect = {
+  id: true,
+  name: true,
+  active: true,
+  suspendedAt: true,
+  suspendReason: true,
+  closedAt: true,
+} satisfies Prisma.BusinessSelect;
+
+// Kunci baris business: suspend/unsuspend paralel untuk business yang sama antre.
+export const lockBusinessStatus = async (tx: Tx, id: string) => {
+  await tx.$queryRaw`SELECT "id" FROM "Business" WHERE "id" = ${id}::uuid FOR UPDATE`;
+  return tx.business.findUnique({ where: { id }, select: businessStatusSelect });
+};
+
+export const setBusinessSuspension = (
+  tx: Tx,
+  id: string,
+  data: { active: boolean; suspendedAt: Date | null; suspendReason: string | null },
+) => tx.business.update({ where: { id }, data, select: businessStatusSelect });
+
+export const findOutletIds = async (tx: Tx, businessId: string) =>
+  (await tx.outlet.findMany({ where: { businessId }, select: { id: true } })).map((o) => o.id);
+
 export const findBusinessDetail = (id: string) =>
   prisma.business.findUnique({
     where: { id },
@@ -154,6 +180,9 @@ export const findBusinessDetail = (id: string) =>
       email: true,
       address: true,
       active: true,
+      suspendedAt: true,
+      suspendReason: true,
+      closedAt: true,
       createdAt: true,
       members: {
         orderBy: { createdAt: "asc" },

@@ -75,6 +75,21 @@ enum ChargeMode {
 // Enum — Order & Payment
 // -----------------------------------------------------------------------------
 
+enum DiscountType {
+  AMOUNT
+  PERCENT
+}
+
+enum CashShiftStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashMovementType {
+  CASH_IN
+  CASH_OUT
+}
+
 enum OrderType {
   DINE_IN
   TAKEAWAY
@@ -191,6 +206,8 @@ enum BankAccountStatus {
 enum OtpPurpose {
   WITHDRAWAL
   BANK_ACCOUNT
+  ACCOUNT_DELETION
+  BUSINESS_CLOSE
 }
 
 // -----------------------------------------------------------------------------
@@ -223,6 +240,11 @@ model User {
   updatedAt       DateTime  @updatedAt
   role            Role      @default(USER)
 
+  // Hapus akun (UU PDP): diminta → masa tunggu → dianonimkan oleh job.
+  deletionRequestedAt DateTime?
+  deletionScheduledAt DateTime?
+  deletedAt           DateTime?
+
   refreshTokens      RefreshToken[]
   oauthAccounts      OAuthAccount[]
   verificationTokens VerificationToken[]
@@ -235,6 +257,12 @@ model User {
   oneTimeCodes         OneTimeCode[]
   requestedWithdrawals Withdrawal[]     @relation("WithdrawalRequestedBy")
   cashRefunds          CashRefund[]     @relation("CashRefundCreatedBy")
+  discountedOrders     Order[]          @relation("OrderDiscountedBy")
+  openedShifts         CashShift[]      @relation("CashShiftOpenedBy")
+  closedShifts         CashShift[]      @relation("CashShiftClosedBy")
+  cashMovements        CashMovement[]   @relation("CashMovementCreatedBy")
+
+  @@index([deletionScheduledAt])
 }
 
 model OAuthAccount {
@@ -286,16 +314,21 @@ model VerificationToken {
 // =============================================================================
 
 model Business {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  slug      String   @unique
-  legalName String?
-  phone     String?
-  email     String?
-  address   String?
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String
+  slug          String    @unique
+  legalName     String?
+  phone         String?
+  email         String?
+  address       String?
+  active        Boolean   @default(true)
+  // Dinonaktifkan super admin (penyalahgunaan / tunggakan). active=false + alasan internal.
+  suspendedAt   DateTime?
+  suspendReason String?
+  // Ditutup permanen oleh OWNER (active=false). Beda dengan suspend: tidak bisa dibuka lagi.
+  closedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   members        BusinessMember[]
   outlets        Outlet[]
@@ -337,6 +370,7 @@ model Outlet {
 
   members             OutletMember[]
   chargeSettings      OutletChargeSetting[]
+  receiptSetting      OutletReceiptSetting?
   productPrices       OutletProduct[]
   variantPrices       OutletProductVariant[]
   tables              RestaurantTable[]
@@ -344,6 +378,8 @@ model Outlet {
   kitchenTickets      KitchenTicket[]
   payments            Payment[]
   cashRefunds         CashRefund[]
+  cashShifts          CashShift[]
+  cashMovements       CashMovement[]
   balance             OutletBalance?
   balanceTransactions OutletBalanceTransaction[]
   bankAccounts        BankAccount[]
@@ -387,6 +423,22 @@ model OutletChargeSetting {
   outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
 
   @@index([outletId, effectiveFrom, effectiveUntil])
+}
+
+// Pengaturan struk per outlet (satu baris per outlet; belum ada = nilai default).
+model OutletReceiptSetting {
+  outletId   String   @id @db.Uuid
+  // Teks tambahan di atas / bawah struk (boleh beberapa baris).
+  header     String?
+  footer     String?
+  // Lebar kertas printer thermal: 58 (32 karakter) atau 80 (48 karakter).
+  paperWidth Int      @default(58)
+  // NPWP / nomor pajak yang dicetak di struk (opsional).
+  taxId      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
 }
 
 // Counter nomor order / kitchen ticket per outlet per hari bisnis.
@@ -494,15 +546,15 @@ model ProductVariant {
 
 // Harga absolut varian per outlet; menggantikan OutletProduct.price.
 model OutletProductVariant {
-  id        String   @id @default(uuid()) @db.Uuid
-  outletId  String   @db.Uuid
-  variantId String   @db.Uuid
-  price     Decimal  @db.Decimal(12, 2)
-  active    Boolean  @default(true)
+  id          String    @id @default(uuid()) @db.Uuid
+  outletId    String    @db.Uuid
+  variantId   String    @db.Uuid
+  price       Decimal   @db.Decimal(12, 2)
+  active      Boolean   @default(true)
   // Varian ini habis untuk tanggal bisnis ini (mis. ukuran L saja). Besoknya otomatis tersedia.
   soldOutDate DateTime? @db.Date
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   outlet  Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
@@ -604,20 +656,29 @@ model Order {
   taxAmount Decimal    @default(0) @db.Decimal(12, 2)
 
   // Snapshot service charge saat order dibuat.
-  serviceChargeMode   ChargeMode @default(NONE)
+  serviceChargeMode   ChargeMode    @default(NONE)
   serviceChargeName   String?
-  serviceChargeRate   Decimal    @default(0) @db.Decimal(5, 2)
-  serviceChargeAmount Decimal    @default(0) @db.Decimal(12, 2)
-  discountAmount      Decimal    @default(0) @db.Decimal(12, 2)
-  total               Decimal    @db.Decimal(12, 2)
+  serviceChargeRate   Decimal       @default(0) @db.Decimal(5, 2)
+  serviceChargeAmount Decimal       @default(0) @db.Decimal(12, 2)
+  discountAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  // Diskon manual oleh MANAGER. PERCENT dihitung ulang dari subtotal setiap kali
+  // item berubah; AMOUNT tetap (dibatasi subtotal).
+  discountType        DiscountType?
+  discountRate        Decimal?      @db.Decimal(5, 2)
+  discountReason      String?
+  discountedById      String?       @db.Uuid
+  total               Decimal       @db.Decimal(12, 2)
   // Total yang sudah dikembalikan tunai di kasir (item batal setelah lunas).
-  refundedAmount      Decimal    @default(0) @db.Decimal(12, 2)
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  refundedAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  // Berapa kali struk lunas dicetak; cetakan ke-2 dst. bertanda SALINAN.
+  receiptPrintCount   Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
 
-  outlet    Outlet           @relation(fields: [outletId], references: [id])
-  table     RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
-  createdBy User?            @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  outlet       Outlet           @relation(fields: [outletId], references: [id])
+  table        RestaurantTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  createdBy    User?            @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  discountedBy User?            @relation("OrderDiscountedBy", fields: [discountedById], references: [id], onDelete: SetNull)
 
   items          OrderItem[]
   payments       Payment[]
@@ -676,15 +737,74 @@ model CashRefund {
   amount      Decimal  @db.Decimal(12, 2)
   reason      String
   createdById String?  @db.Uuid
+  // Shift kasir saat uang dikembalikan dari laci (wajib ada shift terbuka).
+  shiftId     String?  @db.Uuid
   createdAt   DateTime @default(now())
 
   outlet    Outlet      @relation(fields: [outletId], references: [id])
   order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shift     CashShift?  @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   createdBy User?       @relation("CashRefundCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   items     OrderItem[]
 
   @@index([outletId, createdAt])
   @@index([orderId])
+  @@index([createdById])
+  @@index([shiftId])
+}
+
+// Shift kasir: satu laci per outlet, paling banyak SATU shift OPEN per outlet
+// (partial unique index di migration). Pembayaran tunai, refund tunai, dan kas
+// masuk/keluar tercatat di shift yang sedang buka. Saat tutup, uang dihitung dan
+// dibandingkan dengan perhitungan sistem.
+model CashShift {
+  id           String          @id @default(uuid()) @db.Uuid
+  outletId     String          @db.Uuid
+  status       CashShiftStatus @default(OPEN)
+  openedById   String?         @db.Uuid
+  closedById   String?         @db.Uuid
+  // Modal awal di laci.
+  openingCash  Decimal         @db.Decimal(12, 2)
+  // Diisi saat tutup: perhitungan sistem, hasil hitung kasir, dan selisihnya (hitung - sistem).
+  expectedCash Decimal?        @db.Decimal(12, 2)
+  countedCash  Decimal?        @db.Decimal(12, 2)
+  difference   Decimal?        @db.Decimal(12, 2)
+  openingNotes String?
+  closingNotes String?
+  openedAt     DateTime        @default(now())
+  closedAt     DateTime?
+
+  outlet   Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  openedBy User?  @relation("CashShiftOpenedBy", fields: [openedById], references: [id], onDelete: SetNull)
+  closedBy User?  @relation("CashShiftClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  payments       Payment[]      @relation("PaymentShift")
+  refundPayments Payment[]      @relation("PaymentRefundShift")
+  cashRefunds    CashRefund[]
+  movements      CashMovement[]
+
+  @@index([outletId, openedAt])
+  @@index([openedById])
+  @@index([closedById])
+}
+
+// Kas masuk / keluar di luar penjualan, mis. tambah uang kecil, beli es batu, setor ke owner.
+model CashMovement {
+  id          String           @id @default(uuid()) @db.Uuid
+  shiftId     String           @db.Uuid
+  outletId    String           @db.Uuid
+  type        CashMovementType
+  amount      Decimal          @db.Decimal(12, 2)
+  reason      String
+  createdById String?          @db.Uuid
+  createdAt   DateTime         @default(now())
+
+  shift     CashShift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  outlet    Outlet    @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation("CashMovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([shiftId])
+  @@index([outletId, createdAt])
   @@index([createdById])
 }
 
@@ -748,13 +868,17 @@ model KitchenTicketItem {
 // =============================================================================
 
 model Payment {
-  id           String        @id @default(uuid()) @db.Uuid
-  outletId     String        @db.Uuid
-  orderId      String        @db.Uuid
-  recordedById String?       @db.Uuid
-  method       PaymentMethod
-  status       PaymentStatus @default(PENDING)
-  amount       Decimal       @db.Decimal(12, 2)
+  id            String        @id @default(uuid()) @db.Uuid
+  outletId      String        @db.Uuid
+  orderId       String        @db.Uuid
+  recordedById  String?       @db.Uuid
+  // Shift kasir saat dicatat (pembayaran manual). Tunai wajib ada shift terbuka.
+  shiftId       String?       @db.Uuid
+  // Shift saat pembayaran tunai di-refund penuh (uang keluar dari laci shift itu).
+  refundShiftId String?       @db.Uuid
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  amount        Decimal       @db.Decimal(12, 2)
 
   // Khusus pembayaran tunai.
   cashReceived Decimal? @db.Decimal(12, 2)
@@ -776,9 +900,11 @@ model Payment {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  outlet     Outlet @relation(fields: [outletId], references: [id])
-  order      Order  @relation(fields: [orderId], references: [id])
-  recordedBy User?  @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  outlet      Outlet     @relation(fields: [outletId], references: [id])
+  order       Order      @relation(fields: [orderId], references: [id])
+  recordedBy  User?      @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  shift       CashShift? @relation("PaymentShift", fields: [shiftId], references: [id], onDelete: SetNull)
+  refundShift CashShift? @relation("PaymentRefundShift", fields: [refundShiftId], references: [id], onDelete: SetNull)
 
   balanceTransactions OutletBalanceTransaction[]
 
@@ -787,6 +913,8 @@ model Payment {
   @@index([outletId, createdAt])
   @@index([orderId, status])
   @@index([recordedById])
+  @@index([shiftId])
+  @@index([refundShiftId])
   // Laporan penjualan: pembayaran lunas per outlet dalam rentang tanggal.
   @@index([outletId, status, paidAt])
   // Antrean "perlu refund" di panel super admin.
@@ -1044,4 +1172,23 @@ model OneTimeCode {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, createdAt])
+}
+
+// Kunci idempotensi: request ulang dengan header Idempotency-Key yang sama (mis. koneksi
+// putus lalu kasir mengirim ulang) mendapat respons yang tersimpan, bukan membuat data dobel.
+// Baris dibuat di transaksi yang sama dengan datanya, jadi tidak ada celah. Dihapus job
+// setelah IDEMPOTENCY_RETENTION_DAYS.
+model IdempotencyKey {
+  id          String   @id @default(uuid()) @db.Uuid
+  // Jenis aksi + pemilik, mis. "order.create:<outletId>".
+  scope       String
+  key         String
+  // sha256 isi request; key sama dengan isi berbeda → 422.
+  requestHash String
+  // Respons sukses yang dikirim ulang. Diisi sebelum commit.
+  response    Json?
+  createdAt   DateTime @default(now())
+
+  @@unique([scope, key])
+  @@index([createdAt])
 }

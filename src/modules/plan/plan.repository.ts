@@ -184,10 +184,13 @@ export const findEndedActiveSubscriptions = (now: Date) =>
   findForJob({ status: "ACTIVE", currentPeriodEnd: { lte: now } });
 
 // Periode berakhir dalam rentang (now, until].
+// Business yang disuspend tidak diingatkan (tidak bisa memperpanjang); setelah
+// diaktifkan kembali, pengingat terdekat yang jatuh tempo dikirim.
 export const findSubscriptionsEndingBy = (now: Date, until: Date) =>
   findForJob({
     status: "ACTIVE",
     currentPeriodEnd: { gt: now, lte: until },
+    business: { active: true },
   });
 
 // Guard di `where`: hanya berubah bila kondisinya masih sama

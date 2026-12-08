@@ -5,10 +5,13 @@ import { loadOutletContext, requireOutletRole } from "../../middlewares/tenant";
 import { validateBody } from "../../middlewares/validate";
 import * as controller from "./order.controller";
 import {
+  addItemsSchema,
   cancelOrderSchema,
+  discountSchema,
   createPosOrderSchema,
   createQrOrderSchema,
   updateOrderStatusSchema,
+  voidItemsSchema,
 } from "./order.schema";
 
 // ---------------------------------------------------------------------------
@@ -37,6 +40,39 @@ outletOrderRouter.post(
   front,
   validateBody(cancelOrderSchema),
   controller.CancelOrder,
+);
+
+// Hapus item dari order yang belum dibayar (mis. menu ternyata habis): kasir ke atas.
+outletOrderRouter.post(
+  "/:outletId/orders/:orderId/void-items",
+  ...o,
+  front,
+  validateBody(voidItemsSchema),
+  controller.VoidItems,
+);
+
+// Tambah item ke order yang belum dibayar (open bill): kasir ke atas.
+outletOrderRouter.post(
+  "/:outletId/orders/:orderId/items",
+  ...o,
+  front,
+  validateBody(addItemsSchema),
+  controller.AddItems,
+);
+
+// Diskon manual untuk order yang belum dibayar: MANAGER ke atas.
+outletOrderRouter.put(
+  "/:outletId/orders/:orderId/discount",
+  ...o,
+  requireOutletRole("MANAGER"),
+  validateBody(discountSchema),
+  controller.SetDiscount,
+);
+outletOrderRouter.delete(
+  "/:outletId/orders/:orderId/discount",
+  ...o,
+  requireOutletRole("MANAGER"),
+  controller.RemoveDiscount,
 );
 
 // Ubah status (masak → siap → disajikan → selesai): semua staf outlet.

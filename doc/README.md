@@ -53,13 +53,16 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 | 21 | [Multi-tenant & Peran](21-multi-tenant.md) | Business, outlet, peran staf, akses 404/403, akun staf, batas paket |
 | 22 | [Paket & Langganan](22-paket-langganan.md) | Free/Basic/Pro, fitur per paket, checkout langganan, masa tenggang, turun ke Free |
 | 23 | [Katalog & Menu](23-katalog-menu.md) | Kategori, produk, varian, modifier, harga per outlet, meja & QR, tanda habis |
-| 24 | [Order, Kasir & Dapur](24-order-kasir-dapur.md) | Order POS & QR, harga & pajak, status, pembayaran manual, layar dapur, item tidak tersedia, refund tunai |
+| 24 | [Order, Kasir & Dapur](24-order-kasir-dapur.md) | Order POS & QR, harga & pajak, tambah item (open bill), diskon manual, status, pembayaran manual, layar dapur, item tidak tersedia, refund tunai |
 | 25 | [Pembayaran & Payment Gateway](25-pembayaran-gateway.md) | Adapter gateway (Midtrans, DOKU), webhook, bayar online order QR, antrean refund |
 | 26 | [Saldo & Penarikan Dana](26-saldo-penarikan.md) | Ledger saldo outlet, settlement, rekening bank, penarikan dengan OTP email |
 | 27 | [Laporan](27-laporan.md) | Laporan dasar (semua paket) dan lanjutan (Pro), ekspor CSV |
-| 28 | [Panel Super Admin](28-panel-super-admin.md) | Dashboard, daftar business, antrean refund, audit log |
+| 28 | [Panel Super Admin](28-panel-super-admin.md) | Dashboard, daftar business, suspend business, antrean refund, audit log |
 | 29 | [Realtime](29-realtime.md) | Socket.IO: layar dapur & layar kasir, event dan payload |
 | 30 | [Job Terjadwal](30-job-terjadwal.md) | Settlement saldo dan siklus langganan |
+| 31 | [Struk & Slip Dapur](31-struk-cetak.md) | Pengaturan struk, struk/tagihan, cetak ulang (salinan), slip dapur, cara cetak di kasir |
+| 32 | [Shift Kasir](32-shift-kasir.md) | Buka/tutup shift, kas masuk/keluar, kas sistem vs hitung, hitung buta |
+| 33 | [Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md) | Hapus akun (UU PDP), tutup usaha, anonimisasi, retensi data pribadi |
 
 ## Ringkasan cepat
 

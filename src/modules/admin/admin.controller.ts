@@ -32,11 +32,7 @@ export const ListUsers = async (req: Request, res: Response) => {
 
 export const UpdateUserStatus = async (req: Request, res: Response) => {
   const { id } = parseOrThrow(userIdParamSchema, req.params);
-  const user = await adminService.updateUserStatus(
-    req.user!.id,
-    id,
-    req.body.active,
-  );
+  const user = await adminService.updateUserStatus(id, req.body, auditMetaFromReq(req));
   res.status(200).send({ success: true, data: user });
 };
 

@@ -82,7 +82,7 @@ Data user dan jumlah totalnya diambil dalam satu transaksi, sehingga `total` kon
 
 ### `PATCH /admin/users/:id/status`
 
-Mengaktifkan atau menonaktifkan user. Body `{ "active": boolean }`.
+Mengaktifkan atau menonaktifkan user. Body `{ "active": boolean, "reason"?: string }`. `reason` opsional (3–500 karakter) dan hanya tercatat di audit log.
 
 | Aturan | Hasil |
 |---|---|
@@ -90,7 +90,8 @@ Mengaktifkan atau menonaktifkan user. Body `{ "active": boolean }`.
 | Mengubah status diri sendiri | `400 cannot_change_own_status`, supaya admin tidak mengunci dirinya sendiri |
 | User tidak ditemukan | `404 user_not_found` |
 | Target adalah `SUPER_ADMIN` | `403 cannot_change_super_admin`, supaya antar admin tidak saling mengunci |
-| Berhasil | `200`, `data` = user terbaru |
+| Status sudah sama | `200`, `data` = user apa adanya, tanpa audit baru |
+| Berhasil | `200`, `data` = user terbaru. Audit `user.deactivate` / `user.activate` |
 
 **Menonaktifkan** user (`active: false`) dalam satu transaksi juga **mencabut semua refresh token-nya**. Efeknya langsung terasa:
 
@@ -98,6 +99,7 @@ Mengaktifkan atau menonaktifkan user. Body `{ "active": boolean }`.
 - Refresh → `401`.
 - Login → `401 invalid_credentials`.
 - Login Google → `403 account_disabled`.
+- Koneksi realtime (Socket.IO) user itu diputus di semua instance (room `user:<id>`).
 
 **Mengaktifkan** kembali tidak mengembalikan sesi lama. User harus login ulang.
 

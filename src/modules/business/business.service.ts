@@ -2,7 +2,11 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "../../config/prisma";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError, notFoundError } from "../../lib/errors";
+import { notifyBusinessOwners } from "../../lib/notify";
 import { ensureFound } from "../../lib/tenant-guard";
+import { detachBusinessOutlets } from "../../realtime/socket";
+import { consumeOtp, verifyOtp } from "../otp/otp.service";
+import { cancelActiveSubscriptions, lockBusiness } from "../plan/plan.repository";
 import {
   assertCanAddOutlet,
   assertCanAddUser,
@@ -10,6 +14,7 @@ import {
   startFreeSubscription,
 } from "../plan/plan.service";
 import type {
+  CloseBusinessInput,
   CreateBusinessInput,
   CreateOutletInput,
   UpdateBusinessInput,
@@ -44,8 +49,17 @@ export const findActiveUserByEmail = async (email: string) => {
 // ---------------------------------------------------------------------------
 
 // Business baru = OWNER + subscription FREE, dalam satu transaction.
-export const createBusiness = (userId: string, input: CreateBusinessInput, meta: AuditMeta) =>
-  prisma.$transaction(async (tx) => {
+// Owner business yang disuspend tidak boleh membuat business baru (menghindari suspend).
+export const createBusiness = async (userId: string, input: CreateBusinessInput, meta: AuditMeta) => {
+  if (await repo.ownsSuspendedBusiness(userId)) {
+    throw new HttpError(
+      403,
+      "owner_business_suspended",
+      undefined,
+      "You own a suspended business. Please contact support",
+    );
+  }
+  return prisma.$transaction(async (tx) => {
     const business = await repo.createBusinessWithOwner(
       tx,
       { ...input, slug: makeSlug(input.name) },
@@ -62,6 +76,7 @@ export const createBusiness = (userId: string, input: CreateBusinessInput, meta:
     });
     return business;
   });
+};
 
 export const listMyBusinesses = async (userId: string) => {
   const businesses = await repo.findBusinessesForUser(userId);
@@ -72,6 +87,8 @@ export const listMyBusinesses = async (userId: string) => {
       id: b.id,
       name: b.name,
       slug: b.slug,
+      // true → semua endpoint business/outlet ini menjawab 403 business_suspended.
+      suspended: !b.active,
       role: businessRole,
       // OWNER/ADMIN melihat semua outlet; staf hanya outlet tempat dia jadi anggota.
       outlets: b.outlets
@@ -79,6 +96,84 @@ export const listMyBusinesses = async (userId: string) => {
         .map((o) => ({ id: o.id, name: o.name, code: o.code, role: o.members[0]?.role ?? null })),
     };
   });
+};
+
+// ---------------------------------------------------------------------------
+// Tutup business (permanen, oleh OWNER)
+// ---------------------------------------------------------------------------
+// Syarat: saldo semua outlet 0 (tersedia & tertahan), tidak ada penarikan berjalan,
+// tidak ada shift kasir terbuka, tidak ada pembayaran online yang masih menunggu.
+// Data transaksi tetap disimpan (kewajiban pembukuan); business hanya tidak bisa diakses lagi.
+
+type Blockers = Awaited<ReturnType<typeof repo.findCloseBlockers>>;
+
+const presentBlockers = (b: Blockers) => ({
+  balances: b.balances.map((x) => ({
+    outletId: x.outletId,
+    outletName: x.outlet.name,
+    availableBalance: x.availableBalance.toString(),
+    pendingBalance: x.pendingBalance.toString(),
+  })),
+  pendingWithdrawals: b.pendingWithdrawals,
+  openShifts: b.openShifts,
+  pendingPayments: b.pendingPayments,
+});
+
+const isClosable = (b: Blockers) =>
+  b.balances.length === 0 && b.pendingWithdrawals === 0 && b.openShifts === 0 && b.pendingPayments === 0;
+
+export const getCloseCheck = async (businessId: string) => {
+  const blockers = await repo.findCloseBlockers(prisma, businessId);
+  return { closable: isClosable(blockers), blockers: presentBlockers(blockers) };
+};
+
+export const closeBusiness = async (
+  businessId: string,
+  user: { id: string },
+  input: CloseBusinessInput,
+  meta: AuditMeta,
+) => {
+  const current = ensureFound(await repo.findBusinessById(prisma, businessId));
+  if (current.name.trim().toLowerCase() !== input.confirmName.trim().toLowerCase()) {
+    throw new HttpError(400, "validation_failed", { confirmName: ["mismatch"] }, "Business name does not match");
+  }
+  // Di luar transaction: salah tebak tetap tercatat walau penutupan gagal.
+  const otpId = await verifyOtp(user.id, "BUSINESS_CLOSE", input.otpCode);
+
+  const now = new Date();
+  const { business, outletIds } = await prisma.$transaction(async (tx) => {
+    await lockBusiness(tx, businessId);
+    const blockers = await repo.findCloseBlockers(tx, businessId);
+    if (!isClosable(blockers)) {
+      throw new HttpError(
+        409,
+        "business_not_closable",
+        presentBlockers(blockers),
+        "Business cannot be closed yet",
+      );
+    }
+    await consumeOtp(tx, otpId);
+    const business = await repo.closeBusiness(tx, businessId, now);
+    await cancelActiveSubscriptions(tx, businessId, now);
+    await writeAudit(tx, {
+      ...meta,
+      action: "business.close",
+      entity: "Business",
+      entityId: businessId,
+      businessId,
+      oldValues: { active: true },
+      newValues: { active: false, closedAt: now },
+    });
+    return { business, outletIds: await repo.findOutletIds(tx, businessId) };
+  });
+
+  detachBusinessOutlets(businessId, outletIds, "business:closed");
+  await notifyBusinessOwners(businessId, "Usaha kamu sudah ditutup", [
+    `Usaha ${business.name} sudah ditutup dan tidak bisa diakses lagi.`,
+    "Riwayat transaksi tetap kami simpan sesuai kewajiban pembukuan.",
+    "Kalau ini bukan kamu, segera hubungi tim dukungan.",
+  ]);
+  return business;
 };
 
 export const getBusiness = async (businessId: string) => {

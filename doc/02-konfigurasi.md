@@ -52,6 +52,8 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 | `DOKU_CLIENT_ID` | tidak | | Client ID DOKU (Back Office → API Keys), formatnya seperti `BRN-xxxx-xxxxxxxxxxxxx` |
 | `DOKU_SECRET_KEY` | tidak | | Secret Key DOKU untuk signature HMAC (formatnya `SK-...`). **Rahasia** |
 | `DOKU_IS_PRODUCTION` | tidak | `false` | `true` = `api.doku.com`, `false` = `api-sandbox.doku.com` |
+| `REDIS_URL` | tidak | – | `redis://…` atau `rediss://…`. Hanya untuk menjalankan **lebih dari satu instance** di belakang load balancer: rate limit, realtime, dan kunci job dibagi lewat Redis. Kosong = semua di memori proses. Lihat [16 · Banyak instance](16-deployment.md#banyak-instance-load-balancer) |
+| `RUN_JOBS` | tidak | `true` | `false` = instance ini tidak menjalankan job terjadwal. Lihat [30](30-job-terjadwal.md) |
 
 ### Saldo, penarikan, dan job
 
@@ -102,7 +104,7 @@ Jangan mengisi angka lebih besar dari jumlah proxy sebenarnya. Kalau terlalu bes
 
 Dipakai khusus oleh Jest. Isinya sama dengan `.env`, tetapi `DATABASE_URL` wajib mengarah ke database terpisah yang namanya mengandung kata `test`. Lihat [15-testing.md](15-testing.md#persiapan-pertama-kali).
 
-Variabel yang ada di `.env` tetapi tidak ada di `.env.test` **tetap terbaca** saat test. Karena itu `.env.test` menetapkan sendiri `PAYMENT_GATEWAY=midtrans` dan `BALANCE_HOLD_DAYS=2`, supaya hasil test tidak berubah ketika `.env` development diubah (misalnya memakai `PAYMENT_GATEWAY=doku`).
+Variabel yang ada di `.env` tetapi tidak ada di `.env.test` **tetap terbaca** saat test. Karena itu `.env.test` menetapkan sendiri `PAYMENT_GATEWAY=midtrans`, `BALANCE_HOLD_DAYS=2`, dan `REDIS_URL=` (kosong), supaya hasil test tidak berubah ketika `.env` development diubah (misalnya memakai `PAYMENT_GATEWAY=doku`).
 
 ---
 

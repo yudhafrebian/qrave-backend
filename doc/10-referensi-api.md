@@ -23,6 +23,29 @@ Kolom **Rate limit** di bawah: semua limiter dihitung per IP. Jendela 15 menit, 
 
 Melebihi batas → `429 too_many_attempts`. Respons juga menyertakan header `RateLimit` dan `RateLimit-Policy` (standar *draft-7*).
 
+### Header `Idempotency-Key` (aman dikirim ulang)
+
+Opsional, untuk aksi yang tidak boleh tercatat dobel bila request dikirim ulang (timeout, koneksi putus, antrean offline):
+
+| Endpoint | Scope key |
+|---|---|
+| `POST /outlets/:outletId/orders` | Per outlet |
+| `POST /outlets/:outletId/orders/:orderId/items` | Per outlet |
+| `POST /outlets/:outletId/orders/:orderId/payments` | Per outlet |
+| `POST /outlets/:outletId/orders/:orderId/cash-refunds` | Per outlet |
+| `POST /public/tables/:qrToken/orders` | Per meja |
+
+Aturannya:
+
+- Client membuat **satu key unik per aksi** (mis. UUID; 8–128 karakter huruf, angka, `-`, `_`) dan memakai key yang **sama** saat mengirim ulang aksi itu. Aksi baru = key baru.
+- Request pertama dijalankan biasa. Respons suksesnya disimpan di transaksi yang sama dengan datanya.
+- Request ulang dengan key dan isi yang sama → **respons yang sama persis** (status sama, mis. 201) plus header `Idempotent-Replayed: true`. Tidak ada data baru, tidak ada event realtime atau email ulang.
+- Key sama tapi isi (body / `orderId`) berbeda → `422 idempotency_key_reused`. Format key salah → `400 invalid_idempotency_key`.
+- Request yang **gagal** (4xx/5xx) tidak disimpan, jadi boleh dicoba lagi dengan key yang sama setelah diperbaiki.
+- Dua request paralel dengan key sama: yang kedua menunggu yang pertama selesai, lalu mendapat respons yang sama.
+- Key disimpan 7 hari (`IDEMPOTENCY_RETENTION_DAYS`), lalu dihapus job terjadwal. Setelah itu key yang sama dianggap aksi baru.
+- Tanpa header → perilaku biasa (mis. bayar dua kali → `409 order_already_paid`).
+
 ## Ringkasan endpoint
 
 | Method | Path | Auth | Rate limit | Sukses |
@@ -42,6 +65,7 @@ Melebihi batas → `429 too_many_attempts`. Respons juga menyertakan header `Rat
 | POST | `/auth/forgot-password` | – | email | 202 |
 | POST | `/auth/reset-password` | – | reset | 200 |
 | POST | `/auth/otp` | login | email | 204 |
+| POST | `/auth/me/deletion` | login | – | 202 |
 | GET | `/admin/users` | SUPER_ADMIN | – | 200 |
 | PATCH | `/admin/users/:id/status` | SUPER_ADMIN | – | 200 |
 
@@ -55,12 +79,13 @@ Selain error yang tercantum per endpoint, setiap endpoint di `/api/v1` bisa meng
 
 ### `GET /api/health`
 
-Di luar `/api/v1`, tidak butuh header CSRF. Menjalankan `SELECT 1` ke database.
+Di luar `/api/v1`, tidak butuh header CSRF. Menjalankan `SELECT 1` ke database, dan `PING` ke Redis bila `REDIS_URL` diisi.
 
 | Status | Body |
 |---|---|
-| 200 | `{ "ok": true, "db": "up" }` |
-| 500 | `{ "ok": false, "db": "down" }` |
+| 200 | `{ "ok": true, "db": "up", "redis": "disabled" }` (tanpa Redis) atau `"redis": "up"` |
+| 503 | `{ "ok": false, "db": "down", "redis": "…" }` |
+| 503 | `{ "ok": false, "db": "up", "redis": "down" }`: Redis dikonfigurasi tapi tidak terjangkau |
 
 Cocok untuk health check load balancer atau uptime monitor.
 
@@ -136,9 +161,11 @@ Email hanya terkirim jika akun ada, aktif, belum terverifikasi, dan kiriman tera
   "success": true,
   "code": "login_success",
   "message": "Login Success",
-  "data": { "id": "uuid", "email": "sari@example.com", "name": "Sari", "role": "USER" }
+  "data": { "id": "uuid", "email": "sari@example.com", "name": "Sari", "role": "USER", "deletionCancelled": false }
 }
 ```
+
+`deletionCancelled: true` = akun sedang menunggu dihapus dan login ini membatalkannya ([33](33-hapus-akun-data-pribadi.md#membatalkan)). Sama untuk `POST /auth/google`.
 
 | Error | Kode | Penyebab |
 |---|---|---|
@@ -248,6 +275,24 @@ Minimal satu field. `avatarUrl: null` menghapus avatar.
 | 400 | `wrong_password` | Password lama salah, atau akun belum punya password (`fields.currentPassword`) |
 | 401 | `unauthenticated` | |
 
+### `POST /auth/me/deletion`
+
+Hapus akun (UU PDP). Minta kode dulu: `POST /auth/otp { "purpose": "ACCOUNT_DELETION" }`.
+
+```json
+{ "otpCode": "123456" }
+```
+
+**202**, `data` = `{ deletionRequestedAt, deletionScheduledAt }` (+30 hari), cookie sesi dihapus. Akun langsung tidak bisa dipakai; login lagi sebelum tanggal itu membatalkan.
+
+| Error | Kode |
+|---|---|
+| 400 | `validation_failed`, `otp_invalid` |
+| 403 | `cannot_delete_super_admin` |
+| 409 | `account_has_business` (`fields.businesses`: usaha yang masih dimiliki) |
+
+Detail: [33 · Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md).
+
 ### `POST /auth/forgot-password`
 
 ```json
@@ -304,19 +349,19 @@ Semua endpoint di bawah ini: tanpa login → `401 unauthenticated`, role bukan `
 ### `PATCH /admin/users/:id/status`
 
 ```json
-{ "active": false }
+{ "active": false, "reason": "Akun dipakai bersama" }
 ```
 
-**200**, `data` = user terbaru (bentuknya sama dengan item di daftar).
+`reason` opsional (3–500 karakter), hanya masuk audit log. **200**, `data` = user terbaru (bentuknya sama dengan item di daftar).
 
 | Error | Kode |
 |---|---|
-| 400 | `validation_failed` (`:id` bukan UUID, atau `active` bukan boolean) |
+| 400 | `validation_failed` (`:id` bukan UUID, `active` bukan boolean, atau `reason` terlalu pendek/panjang) |
 | 400 | `cannot_change_own_status` |
 | 403 | `cannot_change_super_admin` |
 | 404 | `user_not_found` |
 
-Menonaktifkan user juga mencabut semua sesinya. Detail: [08-otorisasi-admin.md](08-otorisasi-admin.md).
+Menonaktifkan user juga mencabut semua sesinya dan memutus koneksi realtime-nya. Tercatat di audit `user.deactivate` / `user.activate`. Detail: [08-otorisasi-admin.md](08-otorisasi-admin.md).
 
 ---
 
@@ -354,6 +399,8 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | GET | `/businesses/:businessId/outlets` | OWNER/ADMIN | Daftar outlet | [21](21-multi-tenant.md) |
 | POST | `/businesses/:businessId/outlets` | OWNER/ADMIN | Buat outlet (dibatasi kuota paket) | [21](21-multi-tenant.md) |
 | PATCH | `/businesses/:businessId/outlets/:outletId/status` | OWNER/ADMIN | Aktifkan / nonaktifkan outlet | [21](21-multi-tenant.md) |
+| GET | `/businesses/:businessId/close-check` | OWNER | Syarat tutup usaha (saldo, penarikan, shift, pembayaran menunggu) | [33](33-hapus-akun-data-pribadi.md#tutup-usaha) |
+| POST | `/businesses/:businessId/close` | OWNER | Tutup usaha permanen (`confirmName` + `otpCode`) | [33](33-hapus-akun-data-pribadi.md#tutup-usaha) |
 
 ### Outlet, anggota outlet & charge setting
 
@@ -368,6 +415,8 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | DELETE | `/outlets/:outletId/members/:memberId` | MANAGER | Hapus staf dari outlet | [21](21-multi-tenant.md) |
 | GET | `/outlets/:outletId/charge-setting` | staf outlet | Pajak & service charge yang berlaku | [21](21-multi-tenant.md) |
 | PUT | `/outlets/:outletId/charge-setting` | MANAGER | Ganti pajak & service charge | [21](21-multi-tenant.md) |
+| GET | `/outlets/:outletId/receipt-setting` | staf outlet | Pengaturan struk (header, footer, lebar kertas, NPWP) | [31](31-struk-cetak.md) |
+| PUT | `/outlets/:outletId/receipt-setting` | MANAGER | Ganti pengaturan struk | [31](31-struk-cetak.md) |
 
 Mengelola staf ber-role MANAGER (tambah, ubah, hapus, kirim ulang) hanya boleh oleh OWNER/ADMIN business. MANAGER outlet yang mencobanya → `403 forbidden`.
 
@@ -433,6 +482,18 @@ Tanpa login, semua memakai `publicLimiter`. QR tidak valid, meja/outlet/business
 | GET | `/outlets/:outletId/orders/:orderId` | staf outlet | Detail order | [24](24-order-kasir-dapur.md) |
 | POST | `/outlets/:outletId/orders` | MANAGER/CASHIER | Order dari POS (langsung `PLACED`, bayar belakangan) | [24](24-order-kasir-dapur.md) |
 | POST | `/outlets/:outletId/orders/:orderId/cancel` | MANAGER/CASHIER | Batalkan order. Order yang sedang dimasak hanya boleh dibatalkan manager | [24](24-order-kasir-dapur.md) |
+| POST | `/outlets/:outletId/orders/:orderId/items` | MANAGER/CASHIER | Tambah item ke order yang belum dibayar (open bill). Mendukung `Idempotency-Key` | [24](24-order-kasir-dapur.md) |
+| PUT | `/outlets/:outletId/orders/:orderId/discount` | MANAGER | Diskon manual (persen / nominal) untuk order yang belum dibayar | [24](24-order-kasir-dapur.md) |
+| DELETE | `/outlets/:outletId/orders/:orderId/discount` | MANAGER | Hapus diskon | [24](24-order-kasir-dapur.md) |
+| GET | `/outlets/:outletId/shifts/current` | MANAGER/CASHIER | Shift kasir yang sedang buka (kasir: hitung buta) | [32](32-shift-kasir.md) |
+| POST | `/outlets/:outletId/shifts` | MANAGER/CASHIER | Buka shift (modal awal) | [32](32-shift-kasir.md) |
+| POST | `/outlets/:outletId/shifts/current/movements` | MANAGER/CASHIER | Kas masuk / keluar | [32](32-shift-kasir.md) |
+| POST | `/outlets/:outletId/shifts/current/close` | MANAGER/CASHIER | Tutup shift (hitung uang, selisih) | [32](32-shift-kasir.md) |
+| GET | `/outlets/:outletId/shifts` | MANAGER | Riwayat shift | [32](32-shift-kasir.md) |
+| GET | `/outlets/:outletId/shifts/:shiftId` | MANAGER | Detail & rekap shift | [32](32-shift-kasir.md) |
+| POST | `/outlets/:outletId/orders/:orderId/void-items` | MANAGER/CASHIER | Hapus item dari order yang belum dibayar, total dihitung ulang | [24](24-order-kasir-dapur.md) |
+| POST | `/outlets/:outletId/orders/:orderId/receipt` | MANAGER/CASHIER | Data struk (lunas, dihitung; ke-2 dst. = salinan) atau tagihan (belum dibayar) | [31](31-struk-cetak.md) |
+| GET | `/outlets/:outletId/orders/:orderId/kitchen-slip` | staf outlet | Slip dapur tanpa harga | [31](31-struk-cetak.md) |
 | PATCH | `/outlets/:outletId/orders/:orderId/status` | staf outlet | Ubah status order (masak → siap → disajikan → selesai) | [24](24-order-kasir-dapur.md) |
 
 ### Pembayaran & refund
@@ -498,7 +559,7 @@ Di-mount **sebelum** `requireCsrfHeader`, jadi tidak butuh header `X-Requested-W
 
 | Method | Path | Akses | Keterangan | Dokumen |
 |---|---|---|---|---|
-| POST | `/auth/otp` | login, limiter `email` | Kirim kode 6 digit ke email user (`purpose`: `WITHDRAWAL` / `BANK_ACCOUNT`). Sukses 204 | [26](26-saldo-penarikan.md) |
+| POST | `/auth/otp` | login, limiter `email` | Kirim kode 6 digit ke email user (`purpose`: `WITHDRAWAL` / `BANK_ACCOUNT` / `ACCOUNT_DELETION` / `BUSINESS_CLOSE`). Sukses 204 | [26](26-saldo-penarikan.md), [33](33-hapus-akun-data-pribadi.md) |
 
 ### Laporan
 
@@ -521,6 +582,8 @@ Semua: SUPER_ADMIN (`/admin` memasang `requireAuth` + `requireRole(SUPER_ADMIN)`
 | GET | `/admin/dashboard` | SUPER_ADMIN | Ringkasan angka platform | [28](28-panel-super-admin.md) |
 | GET | `/admin/businesses` | SUPER_ADMIN | Daftar business | [28](28-panel-super-admin.md) |
 | GET | `/admin/businesses/:id` | SUPER_ADMIN | Detail business beserta paket yang berlaku | [28](28-panel-super-admin.md) |
+| POST | `/admin/businesses/:id/suspend` | SUPER_ADMIN | Suspend business (alasan wajib) | [28](28-panel-super-admin.md#suspend-business) |
+| POST | `/admin/businesses/:id/unsuspend` | SUPER_ADMIN | Aktifkan kembali business yang disuspend | [28](28-panel-super-admin.md#suspend-business) |
 | POST | `/admin/businesses/:id/subscription` | SUPER_ADMIN | Aktifkan paket business secara manual | [22](22-paket-langganan.md) |
 | GET | `/admin/payments/needs-refund` | SUPER_ADMIN | Antrean pembayaran online yang perlu dikembalikan | [28](28-panel-super-admin.md) |
 | POST | `/admin/payments/:id/mark-refunded` | SUPER_ADMIN | Tandai pembayaran sudah dikembalikan | [28](28-panel-super-admin.md) |

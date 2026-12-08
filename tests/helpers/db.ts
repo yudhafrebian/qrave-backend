@@ -78,6 +78,11 @@ export const addOutletMember = (
   role: OutletRole,
 ) => prisma.outletMember.create({ data: { outletId, userId, role } });
 
+// Pembayaran / refund tunai butuh shift kasir yang buka. Test yang tidak sedang
+// menguji shift cukup membuka satu shift langsung di database.
+export const openShift = (outletId: string, openingCash = 0) =>
+  prisma.cashShift.create({ data: { outletId, openingCash } });
+
 type CreateUserOptions = {
   email: string;
   name: string;

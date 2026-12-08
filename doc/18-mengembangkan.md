@@ -170,7 +170,6 @@ Fitur yang belum ada, diurutkan dari yang paling sering dibutuhkan:
 | **Email notifikasi saat change password** | Tambahkan `trySendMail(passwordChangedEmail(...))` di akhir `changePassword` |
 | **Ganti email** | Tambahkan nilai `EMAIL_CHANGE` ke `VerificationTokenType`, plus kolom email baru (misalnya `pendingEmail` di `User`). Kirim link ke email **baru**, dan beri notifikasi ke email **lama** |
 | **Log per request** | Pasang `pino-http` memakai `logger` yang sudah ada (redaksi header sudah dikonfigurasi) |
-| **Rate limit dengan Redis** | `rate-limit-redis` atau Upstash untuk multi-instance/serverless |
 | **Unlink akun Google** | Hanya izinkan kalau user punya password (`hasPassword`), supaya tidak terkunci dari akunnya sendiri |
 | **Upload avatar** | Presigned URL ke S3/R2, lalu kirim URL hasilnya ke `PATCH /me` |
 | **2FA (TOTP)** | Kolom secret terenkripsi + langkah verifikasi tambahan setelah password benar |

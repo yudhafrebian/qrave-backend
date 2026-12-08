@@ -83,3 +83,7 @@ Frontend sebaiknya mencegah pengiriman form kosong sejak awal.
 ## Upload avatar
 
 Upload file **tidak** disediakan, karena butuh storage (S3, Cloudflare R2, Cloudinary, dan sebagainya) yang pilihannya berbeda di tiap project. Pola yang disarankan: frontend meng-upload ke storage (misalnya lewat *presigned URL* yang diterbitkan endpoint baru), lalu mengirim URL hasilnya ke `PATCH /me`.
+
+## Hapus akun
+
+`POST /auth/me/deletion` dengan kode OTP (`purpose: ACCOUNT_DELETION`). Akun langsung terkunci dan dianonimkan 30 hari kemudian; login sebelum itu membatalkan. Lihat [33 · Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md).

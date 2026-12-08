@@ -25,6 +25,16 @@ export const Update = async (req: Request, res: Response) => {
   res.status(200).send({ success: true, data });
 };
 
+export const CloseCheck = async (req: Request, res: Response) => {
+  const data = await service.getCloseCheck(req.business!.id);
+  res.status(200).send({ success: true, data });
+};
+
+export const Close = async (req: Request, res: Response) => {
+  const data = await service.closeBusiness(req.business!.id, req.user!, req.body, auditMetaFromReq(req));
+  res.status(200).send({ success: true, data });
+};
+
 export const ListMembers = async (req: Request, res: Response) => {
   const data = await service.listBusinessMembers(req.business!.id);
   res.status(200).send({ success: true, data });

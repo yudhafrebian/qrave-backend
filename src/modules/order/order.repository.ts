@@ -116,7 +116,12 @@ export const findOrderById = (db: Db, outletId: string, orderId: string) =>
 export const findOrders = async (outletId: string, query: ListOrdersQuery) => {
   const where: Prisma.OrderWhereInput = {
     outletId,
-    ...(query.status ? { status: query.status } : {}),
+    // Daftar "perlu ditindaklanjuti" tidak memuat order batal (sudah selesai ditangani).
+    ...(query.status
+      ? { status: query.status }
+      : query.needsAttention
+        ? { status: { not: "CANCELLED" as const } }
+        : {}),
     ...(query.tableId ? { tableId: query.tableId } : {}),
     ...(query.needsAttention !== undefined
       ? {
@@ -172,3 +177,85 @@ export const updateOrderStatus = (
 
 export const countPaidPayments = (db: Db, orderId: string) =>
   db.payment.count({ where: { orderId, status: "PAID" } });
+
+// ---------------------------------------------------------------------------
+// Hapus item dari order yang belum dibayar
+// ---------------------------------------------------------------------------
+
+export const lockOrder = (tx: Tx, orderId: string) =>
+  tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId}::uuid FOR UPDATE`;
+
+export const findOrderForVoid = (db: Db, outletId: string, orderId: string) =>
+  db.order.findFirst({
+    where: { id: orderId, outletId },
+    select: {
+      id: true,
+      status: true,
+      total: true,
+      subtotal: true,
+      discountAmount: true,
+      discountType: true,
+      discountRate: true,
+      taxMode: true,
+      taxRate: true,
+      serviceChargeMode: true,
+      serviceChargeRate: true,
+      items: {
+        orderBy: { createdAt: "asc" },
+        select: { id: true, quantity: true, unitPrice: true, voidedAt: true },
+      },
+      _count: { select: { payments: { where: { status: "PAID" } } } },
+    },
+  });
+
+export const voidOrderItems = (tx: Tx, orderItemIds: string[], at: Date) =>
+  tx.orderItem.updateMany({
+    where: { id: { in: orderItemIds }, voidedAt: null },
+    data: { voidedAt: at },
+  });
+
+export const updateOrderTotals = (
+  tx: Tx,
+  orderId: string,
+  data: Pick<
+    Prisma.OrderUncheckedUpdateInput,
+    "subtotal" | "discountAmount" | "taxAmount" | "serviceChargeAmount" | "total"
+  >,
+) => tx.order.update({ where: { id: orderId }, data });
+
+// ---------------------------------------------------------------------------
+// Tambah item (open bill) & diskon manual
+// ---------------------------------------------------------------------------
+
+export const createOrderItem = (
+  tx: Tx,
+  data: Prisma.OrderItemUncheckedCreateInput,
+) =>
+  tx.orderItem.create({
+    data,
+    select: { id: true, quantity: true, unitPrice: true, voidedAt: true },
+  });
+
+// Order yang sudah siap / disajikan mendapat item baru → kembali "sedang dibuat".
+export const reopenOrderForKitchen = (tx: Tx, orderId: string) =>
+  tx.order.updateMany({
+    where: { id: orderId, status: { in: ["READY", "SERVED"] } },
+    data: { status: "IN_PREPARATION" },
+  });
+
+export const updateOrderDiscount = (
+  tx: Tx,
+  orderId: string,
+  data: Pick<
+    Prisma.OrderUncheckedUpdateInput,
+    | "discountType"
+    | "discountRate"
+    | "discountReason"
+    | "discountedById"
+    | "subtotal"
+    | "discountAmount"
+    | "taxAmount"
+    | "serviceChargeAmount"
+    | "total"
+  >,
+) => tx.order.update({ where: { id: orderId }, data });

@@ -1,7 +1,7 @@
 import { prisma } from "../src/config/prisma";
 import { Role } from "../src/generated/prisma/enums";
 import { businessDate } from "../src/lib/counter";
-import { createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { loginAs } from "./helpers/http";
 
 beforeEach(resetDbWithPlans);
@@ -20,6 +20,7 @@ const setup = async () => {
   const basic = await setPlan(businessId, "BASIC");
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
+  await openShift(outletId);
   const O = `/api/v1/outlets/${outletId}`;
   const kopi = (await owner.post(`${B}/products`).send({ name: "Kopi" })).body.data;
   await owner.put(`${O}/products/${kopi.id}/price`).send({ price: 20000 });

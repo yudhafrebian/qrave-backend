@@ -10,7 +10,7 @@ Layar dapur (KDS) dan layar kasir menerima perubahan secara langsung lewat **Soc
 | Masuk / keluar | `kitchen:join` / `kitchen:leave` | `cashier:join` / `cashier:leave` |
 | Siapa | Owner/admin business, semua anggota outlet | Owner/admin business, `MANAGER`/`CASHIER` outlet. `KITCHEN_STAFF` ditolak |
 | Paket | Hanya paket dengan fitur `kds` | Semua paket |
-| Event | `kitchen:ticket` | `cashier:attention`, `cashier:order-refunded`, `menu:sold-out` |
+| Event | `kitchen:ticket`, `business:suspended`, `business:closed` | `cashier:attention`, `cashier:order-refunded`, `cashier:order-updated`, `menu:sold-out`, `business:suspended`, `business:closed` |
 
 Kode ada di `src/realtime/socket.ts`. Socket.IO memakai **HTTP server yang sama** dengan Express (satu port). `src/server.ts` memanggil `initRealtime(server)` sebelum `server.listen`.
 
@@ -20,6 +20,10 @@ Realtime hanya aktif kalau aplikasi dijalankan lewat `src/server.ts` (mis. `npm 
 
 - `emitToKitchen` / `emitToCashier` tidak melakukan apa-apa (`io` masih `null`). REST API tetap berjalan normal.
 - Client tidak bisa connect. Layar dapur/kasir harus memakai polling REST (lihat [Setelah reconnect](#setelah-reconnect-ambil-ulang-lewat-rest)).
+
+### Lebih dari satu instance
+
+Tanpa `REDIS_URL`, event hanya sampai ke klien yang tersambung ke **proses yang sama** dengan yang mengirim event. Dengan `REDIS_URL`, server memasang `@socket.io/redis-adapter`, jadi `emitToKitchen`/`emitToCashier` dari instance mana pun sampai ke semua klien di room tersebut. Load balancer wajib memakai sticky session. Lihat [16 · Banyak instance](16-deployment.md#banyak-instance-load-balancer).
 
 ## Koneksi & autentikasi
 
@@ -49,7 +53,8 @@ Semua event join/leave menerima payload `{ outletId }` (UUID) dan membalas lewat
 |---|---|
 | Berhasil | `{ ok: true }` |
 | `outletId` bukan UUID | `{ ok: false, error: "not_found" }` |
-| Tidak punya akses ke outlet, atau outlet/business nonaktif | `{ ok: false, error: "not_found" }` |
+| Tidak punya akses ke outlet, atau outlet nonaktif | `{ ok: false, error: "not_found" }` |
+| Anggota outlet/business yang disuspend super admin | `{ ok: false, error: "business_suspended" }` |
 | Paket business tidak punya fitur `kds` | `{ ok: false, error: "plan_feature_unavailable" }` |
 | Error server | `{ ok: false, error: "internal_error" }` |
 
@@ -61,6 +66,7 @@ Aturan akses sama dengan REST (`resolveOutletAccess`): owner/admin business pemi
 |---|---|
 | Berhasil | `{ ok: true }` |
 | `outletId` bukan UUID, atau tidak punya akses | `{ ok: false, error: "not_found" }` |
+| Anggota outlet/business yang disuspend super admin | `{ ok: false, error: "business_suspended" }` |
 | Anggota outlet dengan role `KITCHEN_STAFF` | `{ ok: false, error: "forbidden" }` |
 | Error server | `{ ok: false, error: "internal_error" }` |
 
@@ -180,6 +186,18 @@ Refund tunai tercatat (`POST /outlets/:outletId/orders/:orderId/cash-refunds`). 
 
 `needsAttention` = `true` kalau order masih punya item yang ditandai tidak tersedia tapi belum di-void (`unavailableAt` terisi, `voidedAt` kosong).
 
+### `cashier:order-updated` (room kasir)
+
+Total order yang belum dibayar berubah: item dihapus (`void-items`), item ditambah (`items`), atau diskon diubah (`discount`). Layar kasir lain memperbarui total dan tanda "perlu ditindaklanjuti".
+
+```json
+{
+  "orderId": "…",
+  "total": "11000",
+  "needsAttention": false
+}
+```
+
 ### `menu:sold-out` (room kasir)
 
 Tanda habis produk atau varian berubah.
@@ -206,6 +224,24 @@ Dikirim saat:
 - Dapur menandai item tidak tersedia dan produk/variannya ikut ditandai habis
 
 Lihat [23 · Katalog & Menu](23-katalog-menu.md) untuk aturan tanda habis dan [24 · Order, Kasir & Dapur](24-order-kasir-dapur.md) untuk alur dapur.
+
+### `business:suspended` (room dapur & kasir)
+
+Super admin men-suspend business. Dikirim ke semua room dapur dan kasir outlet business itu, lalu socket **dikeluarkan dari room** tersebut (koneksi tetap hidup, karena user bisa anggota business lain). Join ulang → `business_suspended`.
+
+```json
+{ "businessId": "…" }
+```
+
+Tampilkan halaman "usaha dinonaktifkan". Lihat [28 · Panel Super Admin](28-panel-super-admin.md#suspend-business).
+
+### `business:closed` (room dapur & kasir)
+
+Sama dengan `business:suspended`, tapi business ditutup permanen oleh owner. Join ulang → `not_found`. Lihat [33](33-hapus-akun-data-pribadi.md#tutup-usaha).
+
+### User dinonaktifkan / menghapus akun
+
+Saat super admin menonaktifkan user, atau user meminta hapus akun, semua socket user itu **diputus** (`disconnect` dengan alasan `"io server disconnect"`). Socket.IO tidak menyambung ulang otomatis untuk alasan ini, dan handshake berikutnya gagal dengan `unauthenticated`.
 
 ## Setelah reconnect: ambil ulang lewat REST
 
@@ -264,7 +300,7 @@ function upsertTicket(ticket) {
 }
 ```
 
-Layar kasir sama, dengan `cashier:join` dan mendengarkan `cashier:attention`, `cashier:order-refunded`, `menu:sold-out`.
+Layar kasir sama, dengan `cashier:join` dan mendengarkan `cashier:attention`, `cashier:order-refunded`, `cashier:order-updated`, `menu:sold-out`.
 
 Setelah `connect_error`, Socket.IO tidak otomatis mencoba lagi untuk error dari middleware server, jadi `socket.connect()` dipanggil manual. Lihat [17 · Integrasi Frontend](17-integrasi-frontend.md) untuk alur refresh token.
 

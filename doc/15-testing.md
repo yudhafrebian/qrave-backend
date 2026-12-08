@@ -142,7 +142,7 @@ tests/
 
 ### Cakupan
 
-Saat ini **30 file test, 303 test**. Bagian auth (starter):
+Saat ini **37 file test, 364 test**. Bagian auth (starter):
 
 | File | Yang diuji |
 |---|---|
@@ -158,10 +158,17 @@ Bagian Qrave:
 | File | Yang diuji |
 |---|---|
 | `business.test.ts`, `outlet.test.ts`, `tenant.test.ts`, `staff-account.test.ts` | Business & outlet, anggota & peran, isolasi tenant (404), batas paket, akun staf & set password lewat link |
+| `account-deletion.test.ts` | Hapus akun (jadwal 30 hari, sesi mati, batal lewat login, owner masih punya usaha, super admin, OTP), anonimisasi oleh job, tutup usaha (syarat, nama, OTP sekali pakai, akses 404), retensi data pribadi |
+| `business-suspend.test.ts` | Suspend/unsuspend business (403 untuk anggota, 404 untuk orang luar & QR, daftar business saya, owner tidak bisa membuat business baru, audit, email tanpa alasan, paralel), pengingat paket dilewati, realtime dikeluarkan dari room, nonaktifkan user (audit + socket diputus) |
 | `plan.test.ts`, `billing.test.ts`, `subscription-job.test.ts` | Katalog paket, entitlement, checkout langganan via Midtrans (mock), webhook, masa tenggang, pengingat H-7/H-3/H-1, turun ke Free |
 | `catalog.test.ts`, `table.test.ts`, `sold-out.test.ts` | Katalog, harga per outlet, menu, meja & QR publik, tanda habis produk & varian, item tidak tersedia, refund tunai |
 | `order.test.ts`, `order.pricing.test.ts`, `payment.test.ts`, `kitchen.test.ts` | Order POS & QR, perhitungan pajak/service, status, pembayaran manual & refund, layar dapur |
 | `online-payment.test.ts`, `doku.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU (signature dihitung ulang dari spesifikasi), antrean perlu refund, helper |
+| `scaling.test.ts` | Kunci job antar instance (`withLock`, dengan Redis tiruan) dan health check dengan/tanpa Redis |
+| `idempotency.test.ts` | `Idempotency-Key`: kirim ulang order POS/QR, pembayaran, refund tunai; request paralel; key dipakai ulang dengan isi beda; request gagal tidak disimpan; pembersihan 7 hari |
+| `shift.test.ts` | Buka shift (satu per outlet, paralel), hitung buta, wajib shift untuk tunai, rekap kas sistem, tutup + selisih, refund di shift berikutnya |
+| `open-bill-discount.test.ts` | Tambah item (tiket dapur baru, status kembali dibuat, idempotency, order QR), diskon persen/nominal, refund tunai dengan diskon |
+| `receipt.test.ts` | Pengaturan struk, struk/tagihan, salinan + audit, kertas 80 mm, pajak termasuk harga, refund tunai di struk, slip dapur, format rupiah/tanggal/baris |
 | `balance.test.ts`, `withdrawal.test.ts` | Ledger saldo, settlement, refund saat pending/setelah cair/utang, rekening, penarikan, OTP |
 | `report.test.ts`, `report-advanced.test.ts` | Laporan dasar & lanjutan, zona waktu outlet, CSV, perbandingan outlet, batas paket |
 | `admin-panel.test.ts` | Dashboard, daftar & detail business, antrean refund, audit log |

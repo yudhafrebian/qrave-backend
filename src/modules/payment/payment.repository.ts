@@ -140,6 +140,8 @@ export const findOrderForCashRefund = (db: Db, outletId: string, orderId: string
       total: true,
       refundedAmount: true,
       discountAmount: true,
+      discountType: true,
+      discountRate: true,
       taxMode: true,
       taxRate: true,
       serviceChargeMode: true,

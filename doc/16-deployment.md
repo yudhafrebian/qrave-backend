@@ -31,7 +31,7 @@ npm start
 - `npm ci` juga menjalankan `prisma generate` (lewat `postinstall`).
 - `db:deploy` (`prisma migrate deploy`) aman dijalankan setiap deploy. Perintah ini hanya menerapkan migrasi yang belum diterapkan, dan tidak pernah mereset data.
 - Proses menangani `SIGTERM`: berhenti menerima koneksi baru, menyelesaikan request yang sedang berjalan, menutup koneksi database, lalu keluar (paksa keluar setelah 10 detik). Ini cocok dengan cara platform container menghentikan aplikasi.
-- Health check untuk platform: `GET /api/health` (200 jika database terhubung).
+- Health check untuk platform: `GET /api/health` (200 jika database terhubung, dan Redis bila `REDIS_URL` diisi; selain itu 503).
 
 ### Contoh Dockerfile
 
@@ -73,9 +73,34 @@ Yang perlu diperhatikan:
 | `TRUST_PROXY` | Isi `1` |
 | Migrasi | Jalankan `prisma migrate deploy` di build command atau dari pipeline CI, bukan saat runtime |
 | Email | Sudah dikirim dengan `await` sebelum respons, karena pekerjaan setelah respons bisa dihentikan di serverless |
-| Rate limit | Disimpan di memori per instance. Instance serverless bisa banyak dan berumur pendek, sehingga limit menjadi kurang efektif. Pertimbangkan store bersama (Redis/Upstash) |
+| Rate limit | Default di memori per instance. Instance serverless bisa banyak dan berumur pendek, sehingga limit kurang efektif. Isi `REDIS_URL` (mis. Upstash) supaya hitungan dibagi |
 | Koneksi database | Serverless membuka banyak koneksi. Pakai connection pooler (Neon, Supabase pooler, PgBouncer) |
 | `SIGTERM` handler | Tidak berlaku di serverless (hanya di `server.ts`) |
+
+## Banyak instance (load balancer)
+
+Satu instance sudah cukup untuk tahap awal. Kode sudah disiapkan untuk lebih dari satu instance, tapi **mati secara default**: baru aktif bila `REDIS_URL` diisi. Load balancer-nya sendiri (Nginx, Caddy, load balancer cloud, atau fitur platform) diatur di infrastruktur, bukan di kode.
+
+| Bagian | Satu instance (tanpa `REDIS_URL`) | Banyak instance (`REDIS_URL` diisi) |
+|---|---|---|
+| Rate limit | Hitungan di memori proses | Hitungan di Redis, dibagi semua instance |
+| Realtime (Socket.IO) | Event hanya ke klien di proses yang sama | `@socket.io/redis-adapter`: event dari instance mana pun sampai ke semua klien di room |
+| Job terjadwal | Jalan tiap tick | Tiap tick hanya instance yang mendapat kunci `lock:jobs:tick` yang menjalankan; yang lain melewatkan. `RUN_JOBS=false` mematikan job di instance tertentu |
+| Health check | `redis: "disabled"` | `PING` Redis; Redis putus → 503 supaya instance dikeluarkan dari pool |
+
+Yang wajib di sisi load balancer:
+
+- **Sticky session** (afinitas berdasarkan cookie atau IP) untuk path `/socket.io/`. Socket.IO memulai koneksi lewat HTTP long-polling, dan beberapa request awal itu harus sampai ke instance yang sama. Tanpa sticky session muncul error `Session ID unknown`.
+- **Dukungan WebSocket** (header `Upgrade`/`Connection` diteruskan), dan timeout idle yang cukup panjang (mis. 60 detik atau lebih).
+- `TRUST_PROXY` diisi sesuai jumlah proxy di depan aplikasi, supaya rate limit memakai IP pelanggan asli.
+- Health check ke `GET /api/health`.
+
+Hal lain yang perlu diperhatikan:
+
+- **Koneksi database** dikali jumlah instance. Pastikan total pool tidak melebihi batas PostgreSQL, atau pakai PgBouncer.
+- **Migrasi** dijalankan sekali per deploy (pipeline atau satu instance), bukan oleh setiap instance.
+- Redis untuk Qrave hanya menyimpan hitungan rate limit, kunci job, dan pesan pub/sub, jadi tidak perlu persistensi atau backup.
+- Mencoba lokal: `docker compose --profile scale up -d` menjalankan Redis di port 6379, lalu isi `REDIS_URL=redis://localhost:6379` dan jalankan dua proses dengan `PORT` berbeda.
 
 ## Environment production
 

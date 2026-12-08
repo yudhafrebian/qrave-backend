@@ -58,6 +58,20 @@ const schema = z.object({
   WITHDRAWAL_FEE: z.coerce.number().int().min(0).default(0),
   // Gateway untuk checkout baru. Transaksi lama tetap memakai gateway di kolom `provider`.
   PAYMENT_GATEWAY: z.enum(["midtrans", "doku"]).default("midtrans"),
+  // Opsional, untuk banyak instance di belakang load balancer (rate limit, realtime,
+  // kunci job dibagi lewat Redis). Kosong = semua di memori proses (satu instance).
+  REDIS_URL: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .regex(/^rediss?:\/\//, "must start with redis:// or rediss://")
+      .optional(),
+  ),
+  // false = instance ini tidak menjalankan job terjadwal (mis. hanya worker yang menjalankan).
+  RUN_JOBS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
 });
 
 const parsed = schema.safeParse(process.env);

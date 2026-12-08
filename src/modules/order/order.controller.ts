@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { auditMetaFromReq } from "../../lib/audit";
 import { notFoundError } from "../../lib/errors";
+import { hashRequest, idempotencyFrom, markReplayed } from "../../lib/idempotency";
 import { parseIdOr404, parseOrThrow } from "../../lib/validation";
 import { qrTokenSchema } from "../table/table.schema";
 import { listOrdersQuerySchema } from "./order.schema";
@@ -28,16 +29,16 @@ const readQrToken = (req: Request) => {
 // ---------------------------------------------------------------------------
 
 export const CreatePosOrder = async (req: Request, res: Response) => {
-  ok(
-    res,
-    await service.createPosOrder(
-      outletFrom(req),
-      req.user!.id,
-      req.body,
-      auditMetaFromReq(req),
-    ),
-    201,
+  const idem = idempotencyFrom(req, `order.create:${req.outlet!.id}`, req.body);
+  const data = await service.createPosOrder(
+    outletFrom(req),
+    req.user!.id,
+    req.body,
+    auditMetaFromReq(req),
+    idem,
   );
+  markReplayed(res, idem);
+  ok(res, data, 201);
 };
 
 export const ListOrders = async (req: Request, res: Response) => {
@@ -85,18 +86,63 @@ export const CancelOrder = async (req: Request, res: Response) => {
 // ---------------------------------------------------------------------------
 
 export const CreateQrOrder = async (req: Request, res: Response) => {
-  ok(
-    res,
-    await service.createQrOrder(
-      readQrToken(req),
-      req.body,
-      auditMetaFromReq(req),
-    ),
-    201,
-  );
+  const qrToken = readQrToken(req);
+  // Scope per meja; token QR tidak disimpan mentah.
+  const scope = `order.create.qr:${hashRequest(qrToken).slice(0, 32)}`;
+  const idem = idempotencyFrom(req, scope, req.body);
+  const data = await service.createQrOrder(qrToken, req.body, auditMetaFromReq(req), idem);
+  markReplayed(res, idem);
+  ok(res, data, 201);
 };
 
 export const GetPublicOrder = async (req: Request, res: Response) => {
   const orderId = parseIdOr404(req.params.orderId);
   ok(res, await service.getPublicOrder(readQrToken(req), orderId));
+};
+
+export const AddItems = async (req: Request, res: Response) => {
+  const orderId = parseIdOr404(req.params.orderId);
+  const idem = idempotencyFrom(req, `order.add-items:${req.outlet!.id}`, {
+    orderId,
+    body: req.body,
+  });
+  const data = await service.addOrderItems(
+    outletFrom(req),
+    orderId,
+    req.body,
+    auditMetaFromReq(req),
+    idem,
+  );
+  markReplayed(res, idem);
+  ok(res, data);
+};
+
+export const SetDiscount = async (req: Request, res: Response) => {
+  const orderId = parseIdOr404(req.params.orderId);
+  ok(
+    res,
+    await service.setOrderDiscount(outletFrom(req), orderId, req.body, {
+      userId: req.user!.id,
+      meta: auditMetaFromReq(req),
+    }),
+  );
+};
+
+export const RemoveDiscount = async (req: Request, res: Response) => {
+  const orderId = parseIdOr404(req.params.orderId);
+  ok(
+    res,
+    await service.setOrderDiscount(outletFrom(req), orderId, null, {
+      userId: req.user!.id,
+      meta: auditMetaFromReq(req),
+    }),
+  );
+};
+
+export const VoidItems = async (req: Request, res: Response) => {
+  const orderId = parseIdOr404(req.params.orderId);
+  ok(
+    res,
+    await service.voidUnpaidItems(outletFrom(req), orderId, req.body, auditMetaFromReq(req)),
+  );
 };

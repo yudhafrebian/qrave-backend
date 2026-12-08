@@ -5,6 +5,7 @@ import { validateBody } from "../../middlewares/validate";
 import * as controller from "./business.controller";
 import {
   addBusinessMemberSchema,
+  closeBusinessSchema,
   createBusinessSchema,
   createOutletSchema,
   outletStatusSchema,
@@ -26,6 +27,10 @@ const owner = requireBusinessRole("OWNER");
 
 router.get("/:businessId", ctx, controller.Detail);
 router.patch("/:businessId", ctx, admin, validateBody(updateBusinessSchema), controller.Update);
+
+// Tutup permanen. Cek dulu syaratnya, lalu minta OTP (POST /auth/otp, purpose BUSINESS_CLOSE).
+router.get("/:businessId/close-check", ctx, owner, controller.CloseCheck);
+router.post("/:businessId/close", ctx, owner, validateBody(closeBusinessSchema), controller.Close);
 
 router.get("/:businessId/members", ctx, admin, controller.ListMembers);
 router.post("/:businessId/members", ctx, owner, validateBody(addBusinessMemberSchema), controller.AddMember);

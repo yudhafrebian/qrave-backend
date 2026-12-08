@@ -2,12 +2,15 @@
 
 ## Gambaran besar
 
-Backend menjalankan pekerjaan berkala **di dalam proses server itu sendiri** dengan `setInterval` (`src/jobs/scheduler.ts`). Tidak ada antrean atau cron eksternal. Setiap tick menjalankan dua job berurutan:
+Backend menjalankan pekerjaan berkala **di dalam proses server itu sendiri** dengan `setInterval` (`src/jobs/scheduler.ts`). Tidak ada antrean atau cron eksternal. Setiap tick menjalankan lima job berurutan:
 
 | # | Job | Fungsi | Isi |
 |---|---|---|---|
 | 1 | Settlement saldo | `settleDueBalances()` di `src/modules/balance/balance.service.ts` | Memindahkan saldo online yang sudah jatuh tempo dari pending ke available, lalu melunasi utang refund. Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md) |
 | 2 | Siklus langganan | `runSubscriptionJobs()` di `src/modules/plan/subscription.job.ts` | Pengingat H-7/H-3/H-1, `PAST_DUE`, `EXPIRED` + paket FREE. Lihat [22 · Paket & Langganan](22-paket-langganan.md#siklus-langganan-job) |
+| 3 | Hapus kunci idempotensi lama | `purgeIdempotencyKeys()` di `src/lib/idempotency.ts` | Menghapus `IdempotencyKey` yang lebih dari 7 hari. Lihat [10](10-referensi-api.md#header-idempotency-key-aman-dikirim-ulang) |
+| 4 | Hapus akun | `runAccountDeletions()` di `src/modules/account/account.service.ts` | Menganonimkan akun yang masa tunggu 30 harinya habis (maks 100 per tick). Lihat [33](33-hapus-akun-data-pribadi.md#saat-jatuh-tempo-job) |
+| 5 | Retensi data pribadi | `purgeExpiredPersonalData()` di file yang sama | Mengosongkan nama pelanggan order & IP/user agent audit lebih dari 365 hari, menghapus refresh token lama. Lihat [33](33-hapus-akun-data-pribadi.md#retensi-data-pribadi) |
 
 Karena memakai `setInterval`, job **hanya jalan di server yang hidup terus** (`npm run dev` / `npm start`). Di Vercel (serverless), job tidak pernah jalan otomatis. Lihat [Deployment](#deployment).
 
@@ -17,6 +20,8 @@ Karena memakai `setInterval`, job **hanya jalan di server yang hidup terus** (`n
 |---|---|---|
 | `SETTLEMENT_INTERVAL_MINUTES` | `60` | Jeda antar tick, untuk **semua** job (bukan hanya settlement). `0` = job otomatis dimatikan |
 | `BALANCE_HOLD_DAYS` | `2` | Berapa hari dana pembayaran online ditahan sebelum bisa di-settle. Dipakai saat kredit dibuat, bukan oleh scheduler |
+| `RUN_JOBS` | `true` | `false` = instance ini tidak menjalankan job sama sekali |
+| `REDIS_URL` | – | Bila diisi, tiap tick mengambil kunci Redis dulu sehingga hanya satu instance yang menjalankan job |
 
 Lihat [02 · Konfigurasi](02-konfigurasi.md).
 
@@ -31,8 +36,11 @@ startJobs()   ← dipanggil src/server.ts saat startup
 tick()
 1. running = true? → lewati tick ini (run sebelumnya belum selesai)
 2. running = true
-3. try settleDueBalances()      catch → log "jobs: settlement gagal"
-4. try runSubscriptionJobs()    catch → log "jobs: siklus langganan gagal"
+3. try settleDueBalances()        catch → log "jobs: settlement gagal"
+4. try runSubscriptionJobs()      catch → log "jobs: siklus langganan gagal"
+5. try purgeIdempotencyKeys()     catch → log
+6. try runAccountDeletions()      catch → log "jobs: hapus akun gagal"
+7. try purgeExpiredPersonalData() catch → log "jobs: bersihkan data pribadi gagal"
    finally running = false
 ```
 
@@ -89,7 +97,7 @@ Batas per run:
 
 Sisanya diproses di tick berikutnya.
 
-Penanganan error per item berbeda: di siklus langganan, satu subscription yang gagal hanya dicatat di log dan yang lain tetap diproses. Settlement tidak punya `try/catch` per entri, jadi error di satu entri menghentikan sisa settlement di run itu (entri yang sudah commit tetap tersimpan), lalu dicoba lagi di tick berikutnya.
+Error ditangani per item di kedua job: satu entri saldo atau satu subscription yang gagal hanya dicatat di log (`jobs: settlement entri gagal` / `jobs: siklus langganan gagal`), dan item lain tetap diproses. Item yang gagal masih berstatus sama, jadi otomatis dicoba lagi di tick berikutnya.
 
 ## Deployment
 
@@ -109,7 +117,10 @@ Akibatnya, kalau backend di-deploy ke Vercel atau platform serverless lain:
 
 Pilihan yang tersedia di kode saat ini: jalankan backend sebagai server yang hidup terus (mis. container dengan `npm start`), atau panggil kedua endpoint manual secara berkala dengan sesi super admin. Lihat juga [16 · Deployment](16-deployment.md).
 
-Kalau server berjalan lebih dari satu instance, semua instance menjalankan scheduler. Ini aman (lihat tabel di atas), hanya saja kerjanya berulang. Set `SETTLEMENT_INTERVAL_MINUTES=0` di instance lain bila hanya satu instance yang perlu menjalankan job.
+Kalau server berjalan lebih dari satu instance:
+
+- **Dengan `REDIS_URL`:** setiap tick memanggil `withLock("jobs:tick", 10 menit, …)` (`src/lib/lock.ts`). Kunci diambil dengan `SET lock:jobs:tick <token> NX PX`; instance yang gagal mengambil kunci melewatkan putaran itu. Kunci dilepas setelah selesai (juga saat error) hanya bila token-nya masih milik instance tersebut. Batas 10 menit adalah pengaman bila instance mati di tengah putaran.
+- **Tanpa Redis:** semua instance menjalankan job. Ini tetap aman (lihat tabel di atas), hanya kerjanya berulang. Set `RUN_JOBS=false` di instance lain bila hanya satu instance yang perlu menjalankan job.
 
 ## Menambah job baru
 

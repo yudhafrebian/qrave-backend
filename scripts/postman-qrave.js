@@ -26,8 +26,9 @@ const description = [
   "- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.",
   "- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).",
   "- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.",
-  "- Folder 25: panel super admin (dashboard, business, antrean refund, audit log).",
+  "- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).",
   "- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.",
+  "- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.",
   "- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.",
 ];
 
@@ -55,6 +56,10 @@ const variables = [
   ["proMonthlyPriceId", ""],
   ["freeMonthlyPriceId", ""],
   ["posOrderId", ""],
+  ["openBillOrderId", ""],
+  ["openBillTotal", ""],
+  ["shiftId", ""],
+  ["closeBusinessId", ""],
   ["cancelOrderId", ""],
   ["qrOrderId", ""],
   ["qrPaymentId", ""],
@@ -90,9 +95,10 @@ const variables = [
 
 const folders = (req) => {
   // Helper ringkas: status yang diharapkan + baris test tambahan.
-  const r = (name, method, path, { body, code = 200, description, test = [], pre } = {}) =>
+  const r = (name, method, path, { body, code = 200, description, test = [], pre, headers } = {}) =>
     req(name, method, path, {
       ...(body !== undefined && { body }),
+      ...(headers && { headers }),
       ...(description && { description }),
       ...(pre && { pre }),
       test: [status(code), ...test],
@@ -440,8 +446,14 @@ const folders = (req) => {
     },
     {
       name: "14. Pembayaran Manual",
-      description: "Kasir mencatat pembayaran (tunai / EDC / QRIS statis). 1 order = 1 pembayaran PAID.",
+      description: "Kasir mencatat pembayaran (tunai / EDC / QRIS statis). 1 order = 1 pembayaran PAID. Pembayaran tunai wajib ada shift kasir yang buka.",
       item: [
+        r("Buka Shift Kasir", "POST", `${O}/shifts`, {
+          body: { openingCash: 200000, notes: "Modal awal" },
+          code: 201,
+          description: "Kasir ke atas. Satu shift buka per outlet. Tanpa shift buka, bayar/refund tunai ditolak 409 shift_not_open. Lihat folder 28.",
+          test: [save("shiftId"), "pm.test('OPEN', () => pm.expect(pm.response.json().data.status).to.eql('OPEN'));"],
+        }),
         r("Bayar Tunai - Uang Kurang (400)", "POST", `${O}/orders/{{qrOrderId}}/payments`, {
           body: { method: "CASH", cashReceived: 10000 },
           code: 400,
@@ -449,13 +461,24 @@ const folders = (req) => {
         }),
         r("Bayar Tunai Order QR", "POST", `${O}/orders/{{qrOrderId}}/payments`, {
           body: { method: "CASH", cashReceived: 50000 },
+          headers: [{ key: "Idempotency-Key", value: "pay-{{qrOrderId}}" }],
           code: 201,
-          description: "Order QR yang dibayar → PLACED dan masuk dapur. Kembalian dihitung server.",
+          description: "Order QR yang dibayar → PLACED dan masuk dapur. Kembalian dihitung server. Header `Idempotency-Key` (opsional) membuat request aman dikirim ulang.",
           test: [
             save("qrPaymentId", "data.payment.id"),
             "const d = pm.response.json().data;",
             "pm.test('kembalian 26900', () => pm.expect(Number(d.payment.changeAmount)).to.eql(26900));",
             "pm.test('order PLACED', () => pm.expect(d.order.status).to.eql('PLACED'));",
+          ],
+        }),
+        r("Bayar Tunai - Kirim Ulang dengan Idempotency-Key yang Sama", "POST", `${O}/orders/{{qrOrderId}}/payments`, {
+          body: { method: "CASH", cashReceived: 50000 },
+          headers: [{ key: "Idempotency-Key", value: "pay-{{qrOrderId}}" }],
+          code: 201,
+          description: "Meniru koneksi putus lalu kasir mengirim ulang: respons pertama dikirim lagi (header `Idempotent-Replayed: true`), tidak ada pembayaran kedua.",
+          test: [
+            "pm.test('replay', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.eql('true'));",
+            "pm.test('payment sama', () => pm.expect(pm.response.json().data.payment.id).to.eql(pm.collectionVariables.get('qrPaymentId')));",
           ],
         }),
         r("Bayar Lagi (409)", "POST", `${O}/orders/{{qrOrderId}}/payments`, {
@@ -1148,7 +1171,7 @@ const folders = (req) => {
     {
       name: "25. Panel Super Admin",
       description:
-        "Ringkasan Qrave, daftar & detail business, antrean pembayaran yang perlu di-refund manual, dan audit log. Hanya SUPER_ADMIN.",
+        "Ringkasan Qrave, daftar & detail business, suspend business, antrean pembayaran yang perlu di-refund manual, dan audit log. Hanya SUPER_ADMIN.",
       item: [
         login("1. Login Owner", "ownerEmail", "ownerPassword"),
         r("2. Owner Buka Dashboard (403)", "GET", "/api/v1/admin/dashboard", { code: 403 }),
@@ -1169,18 +1192,51 @@ const folders = (req) => {
           description: "Anggota, outlet, 20 langganan terakhir (dengan pembayarannya), dan paket yang sedang berlaku.",
           test: ["pm.test('ada entitlement', () => pm.expect(typeof pm.response.json().data.entitlement.plan.code).to.eql('string'));"],
         }),
-        r("7. Antrean Perlu Refund", "GET", "/api/v1/admin/payments/needs-refund", {
+        r("7. Suspend Business", "POST", "/api/v1/admin/businesses/{{businessId}}/suspend", {
+          body: { reason: "Uji coba suspend dari Postman" },
+          description:
+            "Penyalahgunaan / tunggakan. Anggota business mendapat 403 business_suspended, menu & order QR 404, layar realtime menerima business:suspended. Alasan hanya internal; owner menerima email tanpa alasan. Data & saldo tidak berubah.",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('nonaktif + alasan', () => pm.expect([d.active, d.suspendReason]).to.eql([false, 'Uji coba suspend dari Postman']));",
+          ],
+        }),
+        r("8. Suspend Lagi (409)", "POST", "/api/v1/admin/businesses/{{businessId}}/suspend", {
+          body: { reason: "Uji coba suspend dari Postman" },
+          code: 409,
+          test: [errCode("business_already_suspended")],
+        }),
+        login("9. Login Owner", "ownerEmail", "ownerPassword"),
+        r("10. Owner Buka Business (403)", "GET", B, {
+          code: 403,
+          description: "Frontend menampilkan halaman \"usaha dinonaktifkan, hubungi dukungan\".",
+          test: [errCode("business_suspended")],
+        }),
+        r("11. Daftar Business Saya (ditandai suspended)", "GET", "/api/v1/businesses", {
+          description: "Business yang disuspend tetap muncul dengan suspended: true (tanpa alasan).",
+          test: [
+            "const b = pm.response.json().data.find(x => x.id === pm.collectionVariables.get('businessId'));",
+            "pm.test('suspended', () => pm.expect(b.suspended).to.eql(true));",
+          ],
+        }),
+        login("12. Login Super Admin Lagi", "superAdminEmail", "superAdminPassword"),
+        r("13. Aktifkan Kembali Business", "POST", "/api/v1/admin/businesses/{{businessId}}/unsuspend", {
+          body: { reason: "Selesai uji coba" },
+          description: "Body opsional. Akses pulih seketika; owner menerima email \"aktif kembali\".",
+          test: ["pm.test('aktif', () => pm.expect(pm.response.json().data.active).to.eql(true));"],
+        }),
+        r("14. Antrean Perlu Refund", "GET", "/api/v1/admin/payments/needs-refund", {
           description:
             "Pembayaran online yang masuk setelah order lunas di kasir / batal. Refund lewat dashboard gateway, lalu tandai selesai. status=resolved untuk yang sudah.",
           test: ["pm.test('daftar', () => pm.expect(Array.isArray(pm.response.json().data)).to.eql(true));"],
         }),
-        r("8. Tandai Sudah Direfund - Bukan Antrean (404)", "POST", "/api/v1/admin/payments/00000000-0000-0000-0000-000000000000/mark-refunded", {
+        r("15. Tandai Sudah Direfund - Bukan Antrean (404)", "POST", "/api/v1/admin/payments/00000000-0000-0000-0000-000000000000/mark-refunded", {
           body: { reference: "RFD-123" },
           code: 404,
-          description: "Untuk kasus sungguhan: ganti id dengan id dari request 7.",
+          description: "Untuk kasus sungguhan: ganti id dengan id dari request 14.",
           test: [errCode("payment_not_found")],
         }),
-        r("9. Audit Log - Pembayaran", "GET", "/api/v1/admin/audit-logs?action=payment.&pageSize=20", {
+        r("16. Audit Log - Pembayaran", "GET", "/api/v1/admin/audit-logs?action=payment.&pageSize=20", {
           description: "Terbaru dulu. Filter: businessId, outletId, userId, entity, entityId, action (awalan), actorType, from, to.",
           test: ["pm.test('semua aksi payment.', () => pm.expect(pm.response.json().data.every(l => l.action.indexOf('payment.') === 0)).to.eql(true));"],
         }),
@@ -1266,6 +1322,171 @@ const folders = (req) => {
         r("10. Order Perlu Ditindaklanjuti", "GET", `${O}/orders?needsAttention=true`, {
           description: "Order berisi item yang ditandai dapur tidak tersedia dan belum direfund/diganti.",
           test: ["pm.test('daftar', () => pm.expect(Array.isArray(pm.response.json().data)).to.eql(true));"],
+        }),
+      ],
+    },
+    {
+      name: "27. Struk & Slip Dapur",
+      description:
+        "Backend menyusun data struk (terstruktur + `text` lebar tetap 32/48 karakter). Pencetakan dilakukan aplikasi kasir: cetak browser, atau kirim `text` ke printer thermal (ESC/POS).",
+      item: [
+        r("1. Lihat Pengaturan Struk", "GET", `${O}/receipt-setting`, {
+          description: "Semua staf outlet. Belum diatur → default kertas 58 mm.",
+        }),
+        r("2. Ubah Pengaturan Struk", "PUT", `${O}/receipt-setting`, {
+          body: { header: "Buka 08.00-22.00", footer: "Terima kasih! IG @kopisenja", paperWidth: 58, taxId: null },
+          description: "MANAGER ke atas. PUT mengganti semuanya; field yang tidak dikirim kembali ke default. `paperWidth` 58 atau 80.",
+          test: ["pm.test('32 karakter', () => pm.expect(pm.response.json().data.charsPerLine).to.eql(32));"],
+        }),
+        r("3. Cetak Struk Order POS", "POST", `${O}/orders/{{posOrderId}}/receipt`, {
+          description: "Kasir ke atas. Order lunas → STRUK (dihitung). Belum dibayar → TAGIHAN. Tampilkan `data.text` di <pre> atau kirim ke printer.",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('struk', () => pm.expect(d.type).to.eql('RECEIPT'));",
+            "pm.test('ada teks', () => pm.expect(d.text).to.include('TOTAL'));",
+            "console.log(d.text);",
+          ],
+        }),
+        r("4. Cetak Ulang (SALINAN)", "POST", `${O}/orders/{{posOrderId}}/receipt`, {
+          description: "Cetakan ke-2 dst. bertanda SALINAN dan dicatat di audit log (`order.receipt-reprint`).",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('salinan', () => pm.expect(d.isCopy).to.eql(true));",
+            "pm.test('teks salinan', () => pm.expect(d.text).to.include('SALINAN'));",
+          ],
+        }),
+        r("5. Slip Dapur", "GET", `${O}/orders/{{posOrderId}}/kitchen-slip`, {
+          description: "Semua staf outlet. Item tanpa harga, tanpa item yang dihapus/tidak tersedia. Cadangan bila layar dapur mati.",
+          test: ["pm.test('slip', () => pm.expect(pm.response.json().data.text).to.include('SLIP DAPUR'));"],
+        }),
+      ],
+    },
+    {
+      name: "28. Shift Kasir, Open Bill & Diskon",
+      description:
+        "Shift kasir (modal awal, kas masuk/keluar, tutup dengan hitung uang), tambah item ke order yang belum dibayar (open bill), dan diskon manual oleh manager.",
+      item: [
+        r("1. Shift Berjalan", "GET", `${O}/shifts/current`, {
+          description: "Kasir ke atas. KASIR menghitung buta: selama shift buka, angka sistem (`cash`, `sales`) bernilai null. MANAGER/OWNER melihat semuanya.",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('shift buka', () => pm.expect(d.status).to.eql('OPEN'));",
+            "pm.test('owner melihat angka', () => pm.expect(d.blind).to.eql(false));",
+          ],
+        }),
+        r("2. Kas Keluar - Beli Es Batu", "POST", `${O}/shifts/current/movements`, {
+          body: { type: "CASH_OUT", amount: 5000, reason: "Beli es batu" },
+          code: 201,
+          description: "CASH_IN (tambah uang kecil) / CASH_OUT (belanja, setor ke owner). Kas keluar melebihi isi laci → 409 insufficient_drawer_cash.",
+        }),
+        r("3. Order POS (Open Bill)", "POST", `${O}/orders`, {
+          body: {
+            orderType: "DINE_IN",
+            tableId: "{{tableId}}",
+            items: [{ productId: "{{productId}}", quantity: 1, modifierOptionIds: ["{{modifierOptionId}}"] }],
+          },
+          code: 201,
+          test: [save("openBillOrderId"), save("openBillTotal", "data.total")],
+        }),
+        r("4. Tambah Item ke Order", "POST", `${O}/orders/{{openBillOrderId}}/items`, {
+          body: { items: [{ productId: "{{productId}}", quantity: 2, modifierOptionIds: ["{{modifierOptionId}}"], notes: "Pesanan tambahan" }] },
+          headers: [{ key: "Idempotency-Key", value: "add-{{openBillOrderId}}" }],
+          description: "Kasir ke atas, selama order belum dibayar. Total dihitung ulang; order yang sudah di dapur mendapat tiket BARU berisi item tambahan. Mendukung Idempotency-Key.",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('2 item', () => pm.expect(d.items.length).to.eql(2));",
+            "pm.test('total naik', () => pm.expect(Number(d.total) > Number(pm.collectionVariables.get('openBillTotal'))).to.eql(true));",
+          ],
+        }),
+        r("5. Diskon 10%", "PUT", `${O}/orders/{{openBillOrderId}}/discount`, {
+          body: { type: "PERCENT", value: 10, reason: "Pelanggan tetap" },
+          description: "MANAGER ke atas, order belum dibayar. PERCENT ikut menyesuaikan bila item berubah; AMOUNT tetap. Pajak & service dihitung dari subtotal - diskon.",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('persen', () => pm.expect(d.discountType).to.eql('PERCENT'));",
+            "pm.test('diskon 10%', () => pm.expect(Number(d.discountAmount)).to.eql(Math.round(Number(d.subtotal) * 0.1)));",
+          ],
+        }),
+        r("6. Ganti Diskon Nominal 5.000", "PUT", `${O}/orders/{{openBillOrderId}}/discount`, {
+          body: { type: "AMOUNT", value: 5000, reason: "Promo pembukaan" },
+          test: ["pm.test('5000', () => pm.expect(pm.response.json().data.discountAmount).to.eql('5000'));"],
+        }),
+        r("7. Bayar Tunai", "POST", `${O}/orders/{{openBillOrderId}}/payments`, {
+          body: { method: "CASH", cashReceived: 500000 },
+          code: 201,
+        }),
+        r("8. Diskon Setelah Lunas (409)", "PUT", `${O}/orders/{{openBillOrderId}}/discount`, {
+          body: { type: "PERCENT", value: 5, reason: "Telat" },
+          code: 409,
+          test: [errCode("order_already_paid")],
+        }),
+        r("9. Tutup Shift", "POST", `${O}/shifts/current/close`, {
+          body: { countedCash: 500000, notes: "Tutup malam" },
+          description: "Kasir ke atas. Isi uang hasil hitung laci. Selisih = hitung - sistem (minus = kurang).",
+          test: [
+            "const d = pm.response.json().data;",
+            "pm.test('CLOSED', () => pm.expect(d.status).to.eql('CLOSED'));",
+            "pm.test('selisih', () => pm.expect(Number(d.difference)).to.eql(Number(d.countedCash) - Number(d.cash.expectedCash)));",
+            "console.log('sistem', d.cash.expectedCash, '| hitung', d.countedCash, '| selisih', d.difference);",
+          ],
+        }),
+        r("10. Kas Keluar Tanpa Shift (409)", "POST", `${O}/shifts/current/movements`, {
+          body: { type: "CASH_OUT", amount: 1000, reason: "Coba" },
+          code: 409,
+          test: [errCode("shift_not_open")],
+        }),
+        r("11. Riwayat Shift", "GET", `${O}/shifts`, {
+          description: "MANAGER ke atas. Filter: status, from, to (openedAt).",
+          test: ["pm.test('ada', () => pm.expect(pm.response.json().data.length > 0).to.eql(true));"],
+        }),
+        r("12. Detail Shift", "GET", `${O}/shifts/{{shiftId}}`, {
+          description: "MANAGER ke atas. Penjualan per metode, kas masuk/keluar, refund, sistem vs hitung.",
+          test: ["pm.test('per metode', () => pm.expect(Array.isArray(pm.response.json().data.sales.byMethod)).to.eql(true));"],
+        }),
+      ],
+    },
+    {
+      name: "29. Tutup Usaha & Hapus Akun",
+      description:
+        "Tutup business permanen (OWNER, kode OTP) memakai business uji terpisah, supaya data utama tidak ikut tertutup. Hapus akun sungguhan tidak dijalankan di sini karena akun owner akan terkunci 30 hari; alurnya diuji otomatis di tests/account-deletion.test.ts. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).",
+      item: [
+        login("1. Login Owner", "ownerEmail", "ownerPassword"),
+        r("2. Buat Usaha Uji", "POST", "/api/v1/businesses", {
+          body: { name: "Usaha Uji Tutup" },
+          code: 201,
+          test: [save("closeBusinessId")],
+        }),
+        r("3. Cek Syarat Tutup", "GET", "/api/v1/businesses/{{closeBusinessId}}/close-check", {
+          description:
+            "OWNER. Penghalang: saldo outlet belum 0 (tersedia/tertahan), penarikan berjalan, shift kasir terbuka, pembayaran online menunggu.",
+          test: ["pm.test('bisa ditutup', () => pm.expect(pm.response.json().data.closable).to.eql(true));"],
+        }),
+        r("4. Tutup - Nama Tidak Cocok (400)", "POST", "/api/v1/businesses/{{closeBusinessId}}/close", {
+          body: { confirmName: "Usaha Lain", otpCode: "000000" },
+          code: 400,
+          test: ["pm.test('mismatch', () => pm.expect(pm.response.json().error.fields.confirmName).to.eql(['mismatch']));"],
+        }),
+        r("5. Kirim Kode - Tutup Usaha", "POST", "/api/v1/auth/otp", {
+          body: { purpose: "BUSINESS_CLOSE" },
+          code: 204,
+          description: "Buka email owner, salin kode 6 digit ke variable `otpCode`.",
+        }),
+        r("6. Tutup Usaha (pakai kode)", "POST", "/api/v1/businesses/{{closeBusinessId}}/close", {
+          body: { confirmName: "Usaha Uji Tutup", otpCode: "{{otpCode}}" },
+          description:
+            "Permanen. Business tidak bisa diakses lagi (404), langganan dibatalkan, layar realtime menerima business:closed. Riwayat transaksi tetap disimpan.",
+          test: ["pm.test('ditutup', () => pm.expect(pm.response.json().data.active).to.eql(false));"],
+        }),
+        r("7. Buka Usaha yang Ditutup (404)", "GET", "/api/v1/businesses/{{closeBusinessId}}", { code: 404 }),
+        r("8. Hapus Akun - Masih Punya Usaha (409)", "POST", "/api/v1/auth/me/deletion", {
+          body: { otpCode: "000000" },
+          code: 409,
+          description:
+            "Alur sebenarnya: POST /auth/otp { purpose: ACCOUNT_DELETION } → POST /auth/me/deletion { otpCode } → 202, akun terkunci dan dihapus 30 hari lagi. Login kembali sebelum itu = batal. Owner harus menutup semua usahanya dulu.",
+          test: [
+            errCode("account_has_business"),
+            "pm.test('daftar usaha', () => pm.expect(pm.response.json().error.fields.businesses.length > 0).to.eql(true));",
+          ],
         }),
       ],
     },

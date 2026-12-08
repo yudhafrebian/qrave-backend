@@ -1,5 +1,6 @@
 import z from "zod";
 import { paginationQuerySchema } from "../../lib/pagination";
+import { hasMaxDecimals, moneyAmountSchema } from "../../lib/validation";
 import { MANUAL_STATUSES } from "./order.status";
 
 const notes = z.string().trim().min(1).max(500);
@@ -75,6 +76,38 @@ export const cancelOrderSchema = z.object({
   reason: z.string().trim().min(3).max(300),
 });
 
+// Hapus item dari order yang BELUM dibayar (mis. dapur menandai tidak tersedia).
+// Order yang sudah lunas memakai refund tunai (payments/cash-refunds).
+export const voidItemsSchema = z.object({
+  reason: z.string().trim().min(3).max(300),
+  itemIds: z
+    .array(z.uuid())
+    .min(1)
+    .max(100)
+    .refine((ids) => new Set(ids).size === ids.length, "Item tidak boleh dobel"),
+});
+
+// Tambah item ke order yang sudah berjalan dan belum dibayar (open bill).
+export const addItemsSchema = z.object({ items });
+
+// Diskon manual (MANAGER) untuk order yang belum dibayar. Mengganti diskon sebelumnya.
+const discountReason = z.string().trim().min(3).max(300);
+export const discountSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("PERCENT"),
+    value: z.number().gt(0).max(100).refine(hasMaxDecimals(2), "Maksimal 2 angka desimal"),
+    reason: discountReason,
+  }),
+  z.object({
+    type: z.literal("AMOUNT"),
+    value: moneyAmountSchema.refine((v) => v > 0, "Harus lebih dari 0"),
+    reason: discountReason,
+  }),
+]);
+
+export type AddItemsInput = z.infer<typeof addItemsSchema>;
+export type DiscountInput = z.infer<typeof discountSchema>;
+export type VoidItemsInput = z.infer<typeof voidItemsSchema>;
 export type OrderItemInput = z.infer<typeof orderItemSchema>;
 export type CreatePosOrderInput = z.infer<typeof createPosOrderSchema>;
 export type CreateQrOrderInput = z.infer<typeof createQrOrderSchema>;

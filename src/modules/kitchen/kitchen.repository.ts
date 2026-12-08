@@ -58,9 +58,16 @@ export const findOutletTimezone = async (db: Db, outletId: string) =>
 export const countTicketsForOrder = (db: Db, orderId: string) =>
   db.kitchenTicket.count({ where: { orderId } });
 
-export const findOrderItems = (db: Db, orderId: string) =>
+// Item yang masih harus dibuat: yang sudah dihapus (void) / ditandai tidak tersedia tidak ikut.
+// orderItemIds = hanya item tertentu (mis. tambahan open bill).
+export const findOrderItems = (db: Db, orderId: string, orderItemIds?: string[]) =>
   db.orderItem.findMany({
-    where: { orderId },
+    where: {
+      orderId,
+      voidedAt: null,
+      unavailableAt: null,
+      ...(orderItemIds ? { id: { in: orderItemIds } } : {}),
+    },
     orderBy: { createdAt: "asc" },
     select: { id: true, quantity: true },
   });

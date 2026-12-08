@@ -26,7 +26,6 @@ Sumber kebenaran paket adalah `PLAN_DEFINITIONS` di `plan.constants.ts`. `seedPl
 | `qrOrdering` | ya | ya | ya |
 | `onlinePayment` | - | ya | ya |
 | `kds` | - | ya | ya |
-| `withdrawal` | - | ya | ya |
 | `advancedReports` | - | - | ya |
 
 `maxUsers` menghitung user unik di business (anggota business + staf semua outlet). Cara kuota dicek ada di [21 · Multi-Tenant](21-multi-tenant.md#batas-paket-outlet--user).
@@ -40,7 +39,7 @@ Sumber kebenaran paket adalah `PLAN_DEFINITIONS` di `plan.constants.ts`. `seedPl
 | `kds` | `requireFeature("kds")` di semua route dapur, dan saat join room dapur di Socket.IO | HTTP `403 plan_feature_unavailable`; Socket.IO menjawab ack `{ ok: false, error: "plan_feature_unavailable" }`. Lihat [24](24-order-kasir-dapur.md), [29](29-realtime.md) |
 | `advancedReports` | `requireFeature("advancedReports")` di laporan lanjutan | `403 plan_feature_unavailable`. Lihat [27 · Laporan](27-laporan.md) |
 
-Flag `withdrawal` sudah ada di definisi paket, tetapi saat ini belum dicek di modul rekening maupun penarikan dana.
+Penarikan dana **bukan** fitur paket dan tersedia di semua paket. Saldo adalah uang milik outlet, jadi business yang turun ke Free (misalnya telat bayar) tetap bisa menarik sisa saldonya. Yang dibatasi paket cukup pemasukan online-nya (`onlinePayment`). Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md).
 
 Flag baru harus ditambahkan dulu ke array `FEATURES`. Flag yang tidak dikenal di kolom `Plan.features` diabaikan, flag yang hilang dianggap `false`.
 
@@ -55,7 +54,7 @@ Flag baru harus ditambahkan dulu ke array `FEATURES`. Flag yang tidak dikenal di
     {
       "code": "BASIC", "name": "Basic", "description": "Untuk satu outlet yang sudah berjalan",
       "maxOutlets": 1, "maxUsers": 5,
-      "features": { "qrOrdering": true, "onlinePayment": true, "kds": true, "withdrawal": true, "advancedReports": false },
+      "features": { "qrOrdering": true, "onlinePayment": true, "kds": true, "advancedReports": false },
       "prices": [
         { "id": "…", "interval": "MONTHLY", "amount": "99000", "discountAmount": "0", "currency": "IDR" },
         { "id": "…", "interval": "YEARLY", "amount": "1188000", "discountAmount": "198000", "currency": "IDR" }
@@ -79,7 +78,7 @@ Flag baru harus ditambahkan dulu ke array `FEATURES`. Flag yang tidak dikenal di
   "graceEndsAt": "2027-02-03T03:00:00.000Z",
   "plan": { "code": "BASIC", "name": "Basic" },
   "limits": { "maxOutlets": 1, "maxUsers": 5 },
-  "features": { "qrOrdering": true, "onlinePayment": true, "kds": true, "withdrawal": true, "advancedReports": false }
+  "features": { "qrOrdering": true, "onlinePayment": true, "kds": true, "advancedReports": false }
 }
 ```
 
@@ -181,6 +180,8 @@ Audit di sini memakai `actorType: "SYSTEM"`.
 
 Perpanjangan disambung dari akhir periode lama, **termasuk bila dibayar saat masa tenggang**. Contoh: BASIC bulanan berakhir 10 Januari, dibayar 12 Januari (masih tenggang) → periode baru 10 Januari sampai 10 Februari. Hari tenggang tidak menjadi bonus.
 
+Panjang periode dihitung `addInterval` (dalam UTC). Tanggal yang tidak ada di bulan tujuan dibulatkan ke akhir bulan: 31 Januari + 1 bulan = 28 Februari (29 di tahun kabisat), bukan 3 Maret; 29 Februari + 1 tahun = 28 Februari. Karena perpanjangan disambung dari akhir periode, langganan yang mulai tanggal 31 akan bergeser ke tanggal akhir bulan yang lebih pendek (31 Jan → 28 Feb → 28 Mar).
+
 Ganti paket atau ganti interval (mis. BASIC → PRO, bulanan → tahunan) dianggap bukan perpanjangan: periode baru mulai saat pembayaran diterima.
 
 Postman: folder **17. Langganan via Midtrans (Sandbox)** dan **18. Webhook Midtrans**.
@@ -227,6 +228,8 @@ Urutan per run (yang paling lanjut dulu, supaya satu subscription tidak mendapat
 Setiap run memilih **pengingat terdekat yang sudah jatuh tempo**. Contoh: sisa 2,5 hari → pengingat "3 hari".
 
 `lastReminderDays` menyimpan pengingat terakhir yang terkirim. Pengingat hanya dikirim bila lebih dekat dari yang terakhir (7 → 3 → 1), jadi job yang dijalankan berulang tidak mengirim ulang. Kalau job sempat mati beberapa hari (mis. dari sisa 8 hari langsung ke sisa 2 hari), hanya pengingat terdekat yang dikirim, bukan semuanya.
+
+Business yang disuspend super admin tidak diingatkan (owner tidak bisa memperpanjang selama disuspend). Setelah diaktifkan kembali, pengingat terdekat yang jatuh tempo dikirim pada run berikutnya. `PAST_DUE` dan `EXPIRED` tetap berjalan.
 
 Subscription hasil perpanjangan adalah baris baru dengan `lastReminderDays` kosong, sehingga pengingat untuk periode berikutnya berjalan lagi dari awal.
 

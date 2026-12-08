@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { prisma } from "../src/config/prisma";
-import { createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { agent, loginAs, raw } from "./helpers/http";
 
 // Midtrans di-mock: status per order_id diatur oleh test.
@@ -44,6 +44,7 @@ const setup = async (plan = "BASIC") => {
   await setPlan(businessId, plan);
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
+  await openShift(outletId);
   const O = `/api/v1/outlets/${outletId}`;
   const kopi = (await owner.post(`${B}/products`).send({ name: "Kopi" })).body.data;
   await owner.put(`${O}/products/${kopi.id}/price`).send({ price: 20000 });

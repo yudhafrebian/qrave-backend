@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import { prisma } from "../src/config/prisma";
 import { Role } from "../src/generated/prisma/enums";
 import { settleDueBalances } from "../src/modules/balance/balance.service";
+import * as balanceRepo from "../src/modules/balance/balance.repository";
 import { env } from "../src/config/env";
-import { createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { agent, loginAs, raw } from "./helpers/http";
 
 // Midtrans di-mock: status per order_id diatur oleh test.
@@ -36,6 +37,7 @@ const setup = async () => {
   await setPlan(businessId, "BASIC");
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
+  await openShift(outletId);
   const O = `/api/v1/outlets/${outletId}`;
   const kopi = (await owner.post(`${B}/products`).send({ name: "Kopi" })).body.data;
   await owner.put(`${O}/products/${kopi.id}/price`).send({ price: 20000 });
@@ -128,6 +130,21 @@ describe("settlement", () => {
     const b = await s.balance();
     expect(b).toMatchObject({ availableBalance: "20000", pendingBalance: "0", nextSettlementAt: null });
     expect((await entries(paymentId))[0]!.status).toBe("COMPLETED");
+  });
+
+  it("satu entri gagal tidak menghentikan entri lain; yang gagal cair di putaran berikutnya", async () => {
+    const s = await setup();
+    await s.payOnline();
+    await s.payOnline();
+    const spy = jest.spyOn(balanceRepo, "changeBalance").mockRejectedValueOnce(new Error("db putus"));
+    try {
+      expect(await settleDueBalances(later())).toEqual({ settled: 1, debited: 0 });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await s.balance()).availableBalance).toBe("20000");
+    expect(await settleDueBalances(later())).toEqual({ settled: 1, debited: 0 });
+    expect((await s.balance()).availableBalance).toBe("40000");
   });
 
   it("dua settlement paralel tidak memindah dua kali", async () => {

@@ -107,7 +107,7 @@ Tambahan: penautan Google berdasarkan email **hanya** terjadi kalau Google menya
 
 Keterbatasan yang perlu diketahui:
 
-- **Disimpan di memori proses.** Hitungan hilang saat server restart, dan **tidak dibagi** antar instance. Di serverless atau saat memakai beberapa instance, batas efektifnya bisa lebih longgar. Untuk production berskala besar, pakai store bersama (misalnya Redis lewat `rate-limit-redis`).
+- **Disimpan di memori proses secara default.** Hitungan hilang saat server restart, dan **tidak dibagi** antar instance. Bila `REDIS_URL` diisi, hitungan disimpan di Redis (`rate-limit-redis`, key `rl:<nama-limiter>:<ip>`) sehingga dibagi antar instance. Lihat [16 · Banyak instance](16-deployment.md#banyak-instance-load-balancer).
 - **Berbasis IP**, jadi `TRUST_PROXY` harus benar (lihat [02-konfigurasi.md](02-konfigurasi.md#trust_proxy)).
 - Dimatikan saat `NODE_ENV=test`.
 
@@ -118,6 +118,14 @@ Keterbatasan yang perlu diketahui:
 - Modul admin memakai `publicUserSelect` (*allowlist* kolom).
 - `/me` hanya mengirim boolean `hasPassword`, bukan hash-nya.
 - Token Google (access/refresh) tidak disimpan sama sekali.
+
+## Data pribadi (UU PDP)
+
+- Pengguna bisa menghapus akunnya sendiri dengan konfirmasi OTP email. Akun dianonimkan setelah 30 hari, dan login sebelum itu membatalkannya.
+- Data transaksi disimpan tanpa identitas (kewajiban pembukuan).
+- Nama pelanggan di order serta IP/user agent di audit log dikosongkan setelah 365 hari.
+
+Lihat [33 · Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md).
 
 ## Input
 
@@ -146,5 +154,6 @@ Keterbatasan yang perlu diketahui:
 - [ ] Password `SEED_SUPERADMIN_PASSWORD` kuat; ganti password admin setelah login pertama
 - [ ] SPF/DKIM/DMARC lulus untuk domain email
 - [ ] Click tracking penyedia email dimatikan
-- [ ] Pertimbangkan rate limit dengan store bersama (Redis)
+- [ ] Lebih dari satu instance? Isi `REDIS_URL` supaya rate limit dibagi antar instance
 - [ ] Jadwalkan pembersihan token lama ([13-database.md](13-database.md#pembersihan-data))
+- [ ] Kebijakan privasi dan syarat & ketentuan sudah terbit (UU PDP), selaras dengan [33](33-hapus-akun-data-pribadi.md)

@@ -32,8 +32,25 @@ export const createTicketForOrder = async (
   orderId: string,
 ) => {
   if ((await repo.countTicketsForOrder(tx, orderId)) > 0) return null;
+  return createTicket(tx, outletId, orderId, await repo.findOrderItems(tx, orderId));
+};
 
-  const items = await repo.findOrderItems(tx, orderId);
+// Item tambahan untuk order yang sudah di dapur (open bill): tiket BARU berisi item itu saja,
+// supaya dapur melihatnya sebagai pesanan tambahan.
+export const createTicketForItems = async (
+  tx: Tx,
+  outletId: string,
+  orderId: string,
+  orderItemIds: string[],
+) => createTicket(tx, outletId, orderId, await repo.findOrderItems(tx, orderId, orderItemIds));
+
+const createTicket = async (
+  tx: Tx,
+  outletId: string,
+  orderId: string,
+  items: { id: string; quantity: number }[],
+) => {
+  if (items.length === 0) return null;
   const date = businessDate(await repo.findOutletTimezone(tx, outletId));
   const n = await nextCounter(tx, outletId, "KITCHEN_TICKET", date);
 

@@ -28,6 +28,10 @@ Kode: `src/modules/order`, `src/modules/payment` (pembayaran manual & refund), `
 | `POST` | `/outlets/:outletId/orders` | MANAGER, CASHIER | Order POS → 201 |
 | `PATCH` | `/outlets/:outletId/orders/:orderId/status` | Semua staf outlet | `{ status }`: `IN_PREPARATION`, `READY`, `SERVED`, `COMPLETED` |
 | `POST` | `/outlets/:outletId/orders/:orderId/cancel` | MANAGER, CASHIER | `{ reason }` (3–300 karakter). `IN_PREPARATION` hanya MANAGER |
+| `POST` | `/outlets/:outletId/orders/:orderId/items` | MANAGER, CASHIER | `{ items }`. Tambah item ke order yang **belum dibayar** (open bill). Lihat [di bawah](#tambah-item-open-bill) |
+| `PUT` | `/outlets/:outletId/orders/:orderId/discount` | MANAGER | `{ type, value, reason }`. Diskon manual untuk order yang belum dibayar. Lihat [di bawah](#diskon-manual) |
+| `DELETE` | `/outlets/:outletId/orders/:orderId/discount` | MANAGER | Hapus diskon |
+| `POST` | `/outlets/:outletId/orders/:orderId/void-items` | MANAGER, CASHIER | `{ reason, itemIds }`. Hapus item dari order yang **belum dibayar**, total dihitung ulang. Lihat [di bawah](#hapus-item-dari-order-yang-belum-dibayar) |
 | `POST` | `/outlets/:outletId/orders/:orderId/payments` | MANAGER, CASHIER | Catat pembayaran manual → 201 |
 | `POST` | `/outlets/:outletId/payments/:paymentId/refund` | MANAGER | Refund penuh pembayaran manual |
 | `POST` | `/outlets/:outletId/orders/:orderId/cash-refunds` | MANAGER | Refund tunai per item → 201 |
@@ -147,6 +151,46 @@ Pricing engine ada di `src/modules/order/order.pricing.ts` dan berupa fungsi mur
 | Service INCLUDED 5%, pajak ADDED 10% | 105.000 | 5.000 | 10.500 (dari base saja) | 115.500 |
 | Pembulatan: service ADDED 5%, pajak ADDED 10% | 33.333 | 1.667 (dari 1.666,65) | 3.500 | 38.500 |
 
+## Tambah item (open bill)
+
+`POST /api/v1/outlets/:outletId/orders/:orderId/items`, body `{ "items": [ … ] }` dengan format item yang sama seperti saat membuat order (1–50 item). Untuk pelanggan dine-in yang memesan lagi sebelum membayar. Kasir ke atas. Mendukung header `Idempotency-Key` (lihat [10](10-referensi-api.md#header-idempotency-key-aman-dikirim-ulang)).
+
+```
+1. Lock order. CANCELLED/COMPLETED → 409 order_not_editable;
+   sudah punya pembayaran PAID → 409 order_already_paid (buat order baru untuk tambahan)
+2. Validasi item terhadap katalog (aturan sama dengan order baru: habis, varian, modifier)
+3. Item baru memakai harga katalog SAAT INI; pajak & service memakai snapshot order
+4. Total order dihitung ulang dari semua item yang berlaku (termasuk aturan diskon)
+5. Order yang sudah masuk dapur → tiket dapur BARU berisi item tambahan saja.
+   Order READY/SERVED kembali ke IN_PREPARATION.
+   Order QR yang belum dibayar (PENDING_PAYMENT) belum punya tiket; saat lunas,
+   tiketnya berisi semua item (kecuali yang dihapus / tidak tersedia).
+6. Checkout online yang masih PENDING ditutup (nominal berubah)
+7. Audit order.add-items; setelah commit: kitchen:ticket, cashier:order-updated
+```
+
+Respons: detail order (200).
+
+## Diskon manual
+
+`PUT /api/v1/outlets/:outletId/orders/:orderId/discount`. Hanya MANAGER (dan OWNER/ADMIN), untuk order yang **belum dibayar**. Diskon baru menggantikan diskon sebelumnya. `DELETE` pada path yang sama menghapus diskon.
+
+```json
+{ "type": "PERCENT", "value": 10, "reason": "Pelanggan tetap" }
+{ "type": "AMOUNT", "value": 5000, "reason": "Promo pembukaan" }
+```
+
+| `type` | `value` | Perilaku |
+|---|---|---|
+| `PERCENT` | > 0 sampai 100, maksimal 2 desimal | `subtotal × value%`, dibulatkan ke rupiah. **Ikut menyesuaikan** saat item ditambah, dihapus, atau direfund |
+| `AMOUNT` | > 0, maksimal 2 desimal | Nominal tetap. Melebihi subtotal → `400 discount_exceeds_subtotal`. Bila subtotal turun di bawahnya (item dihapus), diskon dibatasi sebesar subtotal |
+
+Diskon dipotong **sebelum** service dan pajak (lihat [Perhitungan harga](#perhitungan-harga)). Contoh: Kopi 20.000 + Teh 10.000, PB1 10%, diskon 10% → subtotal 30.000, diskon 3.000, pajak 2.700, total **29.700**.
+
+Order menyimpan `discountType`, `discountRate` (khusus `PERCENT`), `discountAmount`, `discountReason`, dan `discountedById`. Struk menampilkan `Diskon 10%` atau `Diskon`. Audit: `order.discount` / `order.discount-remove`. Setelah commit, kasir menerima `cashier:order-updated`.
+
+Refund tunai per item memakai aturan diskon yang sama untuk menghitung total sisa, jadi nominal refund ikut memperhitungkan diskon.
+
 ## Nomor order
 
 Format `ORD-YYMMDD-NNNN`, berurutan **per outlet per tanggal bisnis** (timezone outlet). Tiket dapur memakai pola yang sama: `KT-YYMMDD-NNNN`. Kode di `src/lib/counter.ts`.
@@ -218,6 +262,12 @@ Setelah commit: kirim tiket ke dapur, batalkan transaksi di gateway (best effort
 ## Pembayaran manual oleh kasir
 
 `POST /outlets/:outletId/orders/:orderId/payments`. Satu order dibayar **lunas sekaligus** dengan satu payment (tanpa split bill). Nominalnya selalu `order.total`.
+
+> **Shift kasir.** Pembayaran **tunai** wajib ada shift kasir yang buka (`409 shift_not_open`). Pembayaran non-tunai dicatat ke shift bila ada. Lihat [32 · Shift Kasir](32-shift-kasir.md).
+
+> **Struk.** Setelah pembayaran tercatat, kasir mencetak struk lewat `POST /outlets/:outletId/orders/:orderId/receipt`. Lihat [31 · Struk & Slip Dapur](31-struk-cetak.md).
+
+> **Kirim ulang dengan aman.** Buat order, catat pembayaran, refund tunai, dan order QR pelanggan menerima header `Idempotency-Key`. Kalau koneksi putus setelah request terkirim, aplikasi kasir cukup mengirim ulang dengan key yang sama: hasilnya respons pertama (header `Idempotent-Replayed: true`), bukan order dobel atau `409 order_already_paid`. Lihat [10 · Idempotency-Key](10-referensi-api.md#header-idempotency-key-aman-dikirim-ulang).
 
 ```json
 { "method": "CASH", "cashReceived": 100000 }
@@ -445,10 +495,39 @@ GET /api/v1/outlets/:outletId/orders?needsAttention=true
 
 | Query | Order yang dikembalikan |
 |---|---|
-| `needsAttention=true` | Punya minimal satu item dengan `unavailableAt` terisi **dan** `voidedAt` kosong |
+| `needsAttention=true` | Punya minimal satu item dengan `unavailableAt` terisi **dan** `voidedAt` kosong, dan order **tidak** `CANCELLED` (kecuali query `status` diisi) |
 | `needsAttention=false` | Tidak punya item seperti itu |
 
-Tanda ini hilang setelah item tersebut di-void lewat [refund tunai](#refund-tunai-per-item). Event `cashier:order-refunded` membawa field `needsAttention` yang menunjukkan apakah order itu masih punya item yang perlu ditindaklanjuti.
+Cara menindaklanjuti tergantung apakah order sudah dibayar:
+
+| Kondisi order | Tindakan | Siapa |
+|---|---|---|
+| Sudah lunas | [Refund tunai](#refund-tunai-per-item) untuk item itu (uang dikembalikan dari laci) | MANAGER |
+| Belum dibayar | [Hapus item](#hapus-item-dari-order-yang-belum-dibayar) (`void-items`), lalu catat pembayaran dengan total baru | MANAGER, CASHIER |
+| Semua item tidak bisa dibuat | Batalkan order (`cancel`), atau refund tunai semua item bila sudah lunas | Sesuai aturan cancel / MANAGER |
+
+Order tetap muncul di daftar sampai itemnya di-void atau ordernya dibatalkan. Event `cashier:order-refunded` dan `cashier:order-updated` membawa field `needsAttention` yang menunjukkan apakah order itu masih punya item yang perlu ditindaklanjuti.
+
+### Hapus item dari order yang belum dibayar
+
+`POST /api/v1/outlets/:outletId/orders/:orderId/void-items`, body `{ "reason": "Kopi habis", "itemIds": ["…"] }`. Kasir ke atas, karena tidak ada uang yang keluar.
+
+```
+1. Lock order. Order CANCELLED/COMPLETED → 409 order_not_editable;
+   sudah punya pembayaran PAID → 409 order_already_paid (pakai refund tunai)
+2. Item tidak ada → 404 order_item_not_found; sudah dihapus → 409 item_already_voided
+3. Semua item yang tersisa ikut dihapus → 409 order_would_be_empty (pakai cancel)
+4. Item diberi voidedAt (tanpa CashRefund), lalu subtotal, diskon, pajak, service charge,
+   dan total order dihitung ulang dari item yang tersisa (snapshot tarif order)
+5. Item tiket dapur yang belum selesai ikut CANCELLED
+6. Checkout online yang masih PENDING ditutup (nominalnya sudah tidak sama) dan
+   dibatalkan di gateway setelah commit
+7. Audit order.void-items; setelah commit: kitchen:ticket ke dapur, cashier:order-updated ke kasir
+```
+
+Respons: detail order (200) dengan total baru. Contoh: Kopi 20.000 + Teh 10.000 + pajak 10% = 33.000; Kopi dihapus → subtotal 10.000, pajak 1.000, total **11.000**.
+
+**Pembayaran ditolak selama masih ada item tidak tersedia.** `POST .../payments` untuk order yang punya item `unavailableAt` terisi dan `voidedAt` kosong ditolak `409 order_needs_attention`, supaya pelanggan tidak membayar menu yang tidak bisa dibuat. Hapus itemnya dulu, lalu catat pembayaran.
 
 ## Error yang sering muncul
 
@@ -464,6 +543,10 @@ Tanda ini hilang setelah item tersebut di-void lewat [refund tunai](#refund-tuna
 | `conflict` | 409 | Status order diubah request lain |
 | `order_unpaid` | 409 | `COMPLETED` sebelum lunas |
 | `order_paid` | 409 | Cancel order yang sudah dibayar |
+| `order_already_paid` | 409 | Tambah item / diskon / hapus item pada order yang sudah lunas |
+| `order_not_editable` | 409 | Tambah item / diskon / hapus item pada order `CANCELLED`/`COMPLETED` |
+| `discount_exceeds_subtotal` | 400 | Diskon nominal melebihi subtotal |
+| `shift_not_open` | 409 | Bayar tunai / refund tunai tanpa shift kasir yang buka |
 | `order_not_payable` | 409 | Bayar order `COMPLETED`/`CANCELLED` |
 | `order_already_paid` | 409 | Order sudah punya payment `PAID` |
 | `payment_not_refundable` | 409 | Payment bukan `PAID`, atau payment gateway |

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { app } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
+import { closeRedis } from "./config/redis";
 import { logger } from "./lib/logger";
 import { verifyMailer } from "./lib/mailer";
 import { closeRealtime, initRealtime } from "./realtime/socket";
@@ -28,6 +29,7 @@ async function shutdown(signal: string) {
   await closeRealtime();
   server.close(async () => {
     await prisma.$disconnect();
+    await closeRedis();
     process.exit(0);
   });
   setTimeout(() => process.exit(1), 10_000).unref();

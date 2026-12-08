@@ -12,18 +12,32 @@ import {
   nextCounter,
 } from "../../lib/counter";
 import { HttpError, notFoundError } from "../../lib/errors";
-import type { Money } from "../../lib/money";
+import {
+  claimIdempotencyKey,
+  findStoredResponse,
+  saveIdempotentResponse,
+  type Idempotency,
+} from "../../lib/idempotency";
+import { money, type Money } from "../../lib/money";
 import { paginated } from "../../lib/pagination";
 import { isSoldOutToday } from "../../lib/sold-out";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getActiveChargeSetting } from "../outlet/outlet.service";
 import { resolvePublicTable } from "../table/table.service";
-import { priceOrder, type PricingLine } from "./order.pricing";
+import {
+  priceLine,
+  priceOrder,
+  repriceOrder,
+  type PricingLine,
+} from "./order.pricing";
 import type {
+  AddItemsInput,
+  DiscountInput,
   CreatePosOrderInput,
   CreateQrOrderInput,
   ListOrdersQuery,
   OrderItemInput,
+  VoidItemsInput,
 } from "./order.schema";
 import {
   CANCEL_NEEDS_MANAGER,
@@ -31,10 +45,13 @@ import {
   canTransition,
 } from "./order.status";
 import {
+  cancelTicketItemsForOrderItems,
   cancelTicketsForOrder,
+  createTicketForItems,
   createTicketForOrder,
   publishOrderTickets,
 } from "../kitchen/kitchen.service";
+import { emitToCashier } from "../../realtime/socket";
 import * as repo from "./order.repository";
 import {
   cancelAtGateway,
@@ -170,6 +187,26 @@ const buildLines = (
   return drafts as LineDraft[];
 };
 
+// Data OrderItem (+ modifier) dari satu baris; harga dari pricing engine.
+const itemCreateData = (d: LineDraft, line: { unitPrice: Money; subtotal: Money }) => ({
+  productId: d.productId,
+  variantId: d.variantId,
+  productName: d.productName,
+  variantName: d.variantName,
+  quantity: d.quantity,
+  unitPrice: line.unitPrice,
+  subtotal: line.subtotal,
+  notes: d.notes,
+  modifiers: {
+    create: d.modifiers.map((m) => ({
+      modifierOptionId: m.id,
+      name: m.name,
+      priceAdjustment: m.priceAdjustment,
+      quantity: 1,
+    })),
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Membuat order (dipakai POS & QR)
 // ---------------------------------------------------------------------------
@@ -186,8 +223,16 @@ type CreateOrderInput = {
   items: OrderItemInput[];
 };
 
-const createOrder = async (input: CreateOrderInput, meta: AuditMeta) => {
-  const order = await prisma.$transaction(async (tx) => {
+type CreatedOrder = Awaited<ReturnType<typeof repo.createOrder>>;
+
+const createOrder = async (
+  input: CreateOrderInput,
+  meta: AuditMeta,
+  idem: Idempotency | null,
+): Promise<CreatedOrder> => {
+  const result = await prisma.$transaction(async (tx) => {
+    const stored = await claimIdempotencyKey<CreatedOrder>(tx, idem);
+    if (stored) return { order: stored, replayed: true };
     const { outlet } = input;
 
     // 1. Validasi item terhadap katalog yang dijual di outlet.
@@ -244,24 +289,7 @@ const createOrder = async (input: CreateOrderInput, meta: AuditMeta) => {
       discountAmount: priced.discountAmount,
       total: priced.total,
       items: {
-        create: drafts.map((d, i) => ({
-          productId: d.productId,
-          variantId: d.variantId,
-          productName: d.productName,
-          variantName: d.variantName,
-          quantity: d.quantity,
-          unitPrice: priced.lines[i]!.unitPrice,
-          subtotal: priced.lines[i]!.subtotal,
-          notes: d.notes,
-          modifiers: {
-            create: d.modifiers.map((m) => ({
-              modifierOptionId: m.id,
-              name: m.name,
-              priceAdjustment: m.priceAdjustment,
-              quantity: 1,
-            })),
-          },
-        })),
+        create: drafts.map((d, i) => itemCreateData(d, priced.lines[i]!)),
       },
     });
 
@@ -283,13 +311,16 @@ const createOrder = async (input: CreateOrderInput, meta: AuditMeta) => {
         total: order.total,
       },
     });
-    return order;
+    await saveIdempotentResponse(tx, idem, order);
+    return { order, replayed: false };
   });
 
+  // Request ulang: tiket sudah dikirim saat request pertama.
+  if (result.replayed) return result.order;
   // Setelah commit: kirim tiket baru ke layar dapur.
-  if (order.status === "PLACED")
-    await publishOrderTickets(input.outlet.id, order.id);
-  return order;
+  if (result.order.status === "PLACED")
+    await publishOrderTickets(input.outlet.id, result.order.id);
+  return result.order;
 };
 
 // Kasir / POS: langsung PLACED (bayar belakangan).
@@ -298,7 +329,10 @@ export const createPosOrder = async (
   userId: string,
   input: CreatePosOrderInput,
   meta: AuditMeta,
+  idem: Idempotency | null = null,
 ) => {
+  const stored = await findStoredResponse<CreatedOrder>(idem);
+  if (stored) return stored;
   if (input.tableId) {
     const table = await repo.findActiveTable(prisma, outlet.id, input.tableId);
     if (!table) {
@@ -323,6 +357,7 @@ export const createPosOrder = async (
       items: input.items,
     },
     meta,
+    idem,
   );
 };
 
@@ -331,7 +366,10 @@ export const createQrOrder = async (
   qrToken: string,
   input: CreateQrOrderInput,
   meta: AuditMeta,
+  idem: Idempotency | null = null,
 ) => {
+  const stored = await findStoredResponse<CreatedOrder>(idem);
+  if (stored) return stored;
   const table = await resolvePublicTable(qrToken);
   return createOrder(
     {
@@ -350,6 +388,7 @@ export const createQrOrder = async (
       items: input.items,
     },
     meta,
+    idem,
   );
 };
 
@@ -492,4 +531,275 @@ export const cancelOrder = async (
   await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(closedOnline);
   return cancelled;
+};
+
+// ---------------------------------------------------------------------------
+// Hapus item dari order yang BELUM dibayar (mis. dapur menandai tidak tersedia).
+// Total order dihitung ulang dari item yang tersisa (pajak/service/diskon snapshot order),
+// jadi pelanggan hanya membayar yang bisa dibuat. Tidak ada uang yang dikembalikan.
+// Checkout online yang masih terbuka ditutup, karena nominalnya sudah tidak sama.
+// Untuk menghapus semua item, batalkan order (cancel).
+// ---------------------------------------------------------------------------
+
+// Order hanya bisa diubah (hapus/tambah item, diskon) selama belum lunas dan belum selesai/batal.
+const assertEditable = (
+  order: { status: OrderStatus; _count: { payments: number } },
+  paidHint: string,
+) => {
+  if (order.status === "CANCELLED" || order.status === "COMPLETED") {
+    throw new HttpError(
+      409,
+      "order_not_editable",
+      { status: [order.status] },
+      `Order with status ${order.status} cannot be changed`,
+    );
+  }
+  if (order._count.payments > 0) {
+    throw new HttpError(
+      409,
+      "order_already_paid",
+      undefined,
+      `Order is already paid; ${paidHint}`,
+    );
+  }
+};
+
+export const voidUnpaidItems = async (
+  outlet: OutletCtx,
+  orderId: string,
+  input: VoidItemsInput,
+  meta: AuditMeta,
+) => {
+  let closedOnline: { id: string; provider: string | null }[] = [];
+  const order = await prisma.$transaction(async (tx) => {
+    await repo.lockOrder(tx, orderId);
+    const order = ensureFound(await repo.findOrderForVoid(tx, outlet.id, orderId));
+    assertEditable(order, "use a cash refund instead");
+
+    const byId = new Map(order.items.map((i) => [i.id, i]));
+    for (const id of input.itemIds) {
+      const item = byId.get(id);
+      if (!item) {
+        throw new HttpError(404, "order_item_not_found", { itemIds: [id] }, "Order item not found");
+      }
+      if (item.voidedAt) {
+        throw new HttpError(409, "item_already_voided", { itemIds: [id] }, "Item is already removed");
+      }
+    }
+    const targets = new Set(input.itemIds);
+    const remaining = order.items.filter((i) => !i.voidedAt && !targets.has(i.id));
+    if (remaining.length === 0) {
+      throw new HttpError(
+        409,
+        "order_would_be_empty",
+        undefined,
+        "Cancel the order to remove all items",
+      );
+    }
+
+    const priced = repriceOrder(order, remaining);
+    await repo.voidOrderItems(tx, input.itemIds, new Date());
+    await repo.updateOrderTotals(tx, orderId, {
+      subtotal: priced.subtotal,
+      discountAmount: priced.discountAmount,
+      taxAmount: priced.taxAmount,
+      serviceChargeAmount: priced.serviceChargeAmount,
+      total: priced.total,
+    });
+    await cancelTicketItemsForOrderItems(tx, orderId, input.itemIds);
+    closedOnline = await closePendingOnlinePayments(tx, orderId);
+
+    await writeAudit(tx, {
+      ...meta,
+      action: "order.void-items",
+      entity: "Order",
+      entityId: orderId,
+      businessId: outlet.businessId,
+      outletId: outlet.id,
+      oldValues: { subtotal: order.subtotal, total: order.total },
+      newValues: { subtotal: priced.subtotal, total: priced.total, itemIds: input.itemIds },
+      description: input.reason,
+    });
+    return ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
+  });
+
+  // Setelah commit: dapur menghapus item batal, layar kasir lain memperbarui order.
+  await publishOrderTickets(outlet.id, orderId);
+  await cancelAtGateway(closedOnline);
+  emitToCashier(outlet.id, "cashier:order-updated", {
+    orderId,
+    total: order.total,
+    needsAttention: order.items.some((i) => i.unavailableAt && !i.voidedAt),
+  });
+  return order;
+};
+
+// ---------------------------------------------------------------------------
+// Tambah item ke order yang sudah berjalan (open bill), selama belum dibayar.
+// Harga item baru = harga katalog saat ini; pajak/service memakai snapshot order.
+// Order yang sudah di dapur mendapat tiket BARU berisi item tambahan saja.
+// Setelah lunas, tambahan dibuat sebagai order baru.
+// ---------------------------------------------------------------------------
+
+type OrderDetail = NonNullable<Awaited<ReturnType<typeof repo.findOrderById>>>;
+
+export const addOrderItems = async (
+  outlet: OutletCtx,
+  orderId: string,
+  input: AddItemsInput,
+  meta: AuditMeta,
+  idem: Idempotency | null = null,
+): Promise<OrderDetail> => {
+  const stored = await findStoredResponse<OrderDetail>(idem);
+  if (stored) return stored;
+
+  let closedOnline: { id: string; provider: string | null }[] = [];
+  const result = await prisma.$transaction(async (tx) => {
+    const replay = await claimIdempotencyKey<OrderDetail>(tx, idem);
+    if (replay) return { replay };
+    await repo.lockOrder(tx, orderId);
+    const order = ensureFound(await repo.findOrderForVoid(tx, outlet.id, orderId));
+    assertEditable(order, "create a new order for additional items");
+
+    const productIds = [...new Set(input.items.map((i) => i.productId))];
+    const products = await repo.findSellableProducts(tx, outlet.businessId, outlet.id, productIds);
+    const drafts = buildLines(products, input.items, outlet.timezone);
+    const created = [];
+    for (const d of drafts) {
+      created.push(
+        await repo.createOrderItem(tx, { orderId, ...itemCreateData(d, priceLine(d.pricing)) }),
+      );
+    }
+
+    const live = [...order.items.filter((i) => !i.voidedAt), ...created];
+    const priced = repriceOrder(order, live);
+    await repo.updateOrderTotals(tx, orderId, {
+      subtotal: priced.subtotal,
+      discountAmount: priced.discountAmount,
+      taxAmount: priced.taxAmount,
+      serviceChargeAmount: priced.serviceChargeAmount,
+      total: priced.total,
+    });
+
+    // Order QR yang belum dibayar belum masuk dapur; tiketnya dibuat saat lunas (semua item).
+    if (order.status !== "PENDING_PAYMENT") {
+      await createTicketForItems(tx, outlet.id, orderId, created.map((c) => c.id));
+      await repo.reopenOrderForKitchen(tx, orderId);
+    }
+    // Nominal berubah → checkout online yang masih terbuka tidak berlaku lagi.
+    closedOnline = await closePendingOnlinePayments(tx, orderId);
+
+    await writeAudit(tx, {
+      ...meta,
+      action: "order.add-items",
+      entity: "Order",
+      entityId: orderId,
+      businessId: outlet.businessId,
+      outletId: outlet.id,
+      oldValues: { subtotal: order.subtotal, total: order.total },
+      newValues: {
+        subtotal: priced.subtotal,
+        total: priced.total,
+        itemIds: created.map((c) => c.id),
+      },
+    });
+    const detail = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
+    await saveIdempotentResponse(tx, idem, detail);
+    return { detail };
+  });
+  if ("replay" in result) return result.replay!;
+
+  const order = result.detail;
+  await publishOrderTickets(outlet.id, orderId);
+  await cancelAtGateway(closedOnline);
+  emitToCashier(outlet.id, "cashier:order-updated", {
+    orderId,
+    total: order.total,
+    needsAttention: order.items.some((i) => i.unavailableAt && !i.voidedAt),
+  });
+  return order;
+};
+
+// ---------------------------------------------------------------------------
+// Diskon manual (MANAGER) untuk order yang belum dibayar.
+// PERCENT dihitung dari subtotal item yang berlaku dan ikut berubah bila item berubah;
+// AMOUNT tetap (tidak boleh melebihi subtotal). Pajak & service dihitung dari
+// subtotal - diskon. input = null → hapus diskon.
+// ---------------------------------------------------------------------------
+
+export const setOrderDiscount = async (
+  outlet: OutletCtx,
+  orderId: string,
+  input: DiscountInput | null,
+  actor: { userId: string; meta: AuditMeta },
+) => {
+  let closedOnline: { id: string; provider: string | null }[] = [];
+  const order = await prisma.$transaction(async (tx) => {
+    await repo.lockOrder(tx, orderId);
+    const order = ensureFound(await repo.findOrderForVoid(tx, outlet.id, orderId));
+    assertEditable(order, "discounts can only be given before payment");
+
+    const live = order.items.filter((i) => !i.voidedAt);
+    const spec = input
+      ? {
+          discountType: input.type,
+          discountRate: input.type === "PERCENT" ? money(input.value) : null,
+          discountAmount: input.type === "AMOUNT" ? money(input.value) : money(0),
+        }
+      : { discountType: null, discountRate: null, discountAmount: money(0) };
+
+    const priced = repriceOrder({ ...order, ...spec }, live);
+    if (input?.type === "AMOUNT" && money(input.value).greaterThan(priced.subtotal)) {
+      throw new HttpError(
+        400,
+        "discount_exceeds_subtotal",
+        { value: [`maximum_${priced.subtotal.toString()}`] },
+        "Discount is larger than the order subtotal",
+      );
+    }
+
+    await repo.updateOrderDiscount(tx, orderId, {
+      discountType: spec.discountType,
+      discountRate: spec.discountRate,
+      discountReason: input?.reason ?? null,
+      discountedById: input ? actor.userId : null,
+      subtotal: priced.subtotal,
+      discountAmount: priced.discountAmount,
+      taxAmount: priced.taxAmount,
+      serviceChargeAmount: priced.serviceChargeAmount,
+      total: priced.total,
+    });
+    closedOnline = await closePendingOnlinePayments(tx, orderId);
+
+    await writeAudit(tx, {
+      ...actor.meta,
+      action: input ? "order.discount" : "order.discount-remove",
+      entity: "Order",
+      entityId: orderId,
+      businessId: outlet.businessId,
+      outletId: outlet.id,
+      oldValues: {
+        discountType: order.discountType,
+        discountRate: order.discountRate,
+        discountAmount: order.discountAmount,
+        total: order.total,
+      },
+      newValues: {
+        discountType: spec.discountType,
+        discountRate: spec.discountRate,
+        discountAmount: priced.discountAmount,
+        total: priced.total,
+      },
+      description: input?.reason,
+    });
+    return ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
+  });
+
+  await cancelAtGateway(closedOnline);
+  emitToCashier(outlet.id, "cashier:order-updated", {
+    orderId,
+    total: order.total,
+    needsAttention: order.items.some((i) => i.unavailableAt && !i.voidedAt),
+  });
+  return order;
 };

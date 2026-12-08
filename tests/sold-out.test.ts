@@ -1,5 +1,5 @@
 import { prisma } from "../src/config/prisma";
-import { addOutletMember, createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { addOutletMember, createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { agent, loginAs } from "./helpers/http";
 
 beforeEach(resetDbWithPlans);
@@ -13,6 +13,7 @@ const setup = async () => {
   await setPlan(businessId, "BASIC");
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
+  await openShift(outletId);
   const O = `/api/v1/outlets/${outletId}`;
 
   for (const [email, role] of [
@@ -267,5 +268,67 @@ describe("tanda habis per varian", () => {
     const B = `/api/v1/businesses/${(await prisma.outlet.findUniqueOrThrow({ where: { id: s.outletId } })).businessId}`;
     const xl = (await s.owner.post(`${B}/products/${s.latte.id}/variants`).send({ name: "XL" })).body.data;
     expect((await s.soldOutVariant(xl.id, true)).status).toBe(404);
+  });
+});
+
+describe("hapus item dari order yang belum dibayar", () => {
+  it("dapur menandai tidak tersedia → bayar ditolak → kasir hapus item → total dihitung ulang → bayar", async () => {
+    const s = await setup();
+    await s.manager.put(`${s.O}/charge-setting`).send({
+      tax: { mode: "ADDED", name: "PB1", rate: 10 },
+      serviceCharge: { mode: "NONE" },
+    });
+    // Kopi 20.000 + Teh 10.000 + pajak 10% = 33.000, belum dibayar.
+    const order = (await s.posOrder([{ productId: s.kopi.id, quantity: 1 }, { productId: s.teh.id, quantity: 1 }])).body.data;
+    expect(order.total).toBe("33000");
+    const kopiItem = order.items.find((i: any) => i.productName === "Kopi");
+    const kopi = await s.ticketItem(order.id, "Kopi");
+    await s.kitchen.post(`${s.O}/kitchen/tickets/${kopi.ticketId}/items/${kopi.itemId}/unavailable`);
+
+    const blocked = await s.cashier.post(`${s.O}/orders/${order.id}/payments`).send({ method: "CASH", cashReceived: 33000 });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe("order_needs_attention");
+
+    const res = await s.cashier.post(`${s.O}/orders/${order.id}/void-items`).send({ reason: "Kopi habis", itemIds: [kopiItem.id] });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ subtotal: "10000", taxAmount: "1000", total: "11000", refundedAmount: "0" });
+    expect(res.body.data.items.find((i: any) => i.id === kopiItem.id).voidedAt).not.toBeNull();
+    expect((await s.cashier.get(`${s.O}/orders?needsAttention=true`)).body.data).toHaveLength(0);
+    expect(await prisma.cashRefund.count()).toBe(0);
+
+    expect((await s.payCash(order.id, 11000))).toBeTruthy();
+    expect(await prisma.auditLog.count({ where: { action: "order.void-items" } })).toBe(1);
+  });
+
+  it("tidak boleh mengosongkan order, order lunas, item salah/sudah dihapus; dapur 403", async () => {
+    const s = await setup();
+    const order = (await s.posOrder([{ productId: s.kopi.id, quantity: 1 }, { productId: s.teh.id, quantity: 1 }])).body.data;
+    const [kopi, teh] = order.items;
+    const path = `${s.O}/orders/${order.id}/void-items`;
+
+    const empty = await s.cashier.post(path).send({ reason: "Habis semua", itemIds: [kopi.id, teh.id] });
+    expect(empty.status).toBe(409);
+    expect(empty.body.error.code).toBe("order_would_be_empty");
+    expect((await s.kitchen.post(path).send({ reason: "Habis", itemIds: [teh.id] })).status).toBe(403);
+    expect((await s.cashier.post(path).send({ reason: "Salah", itemIds: [s.kopi.id] })).body.error.code).toBe("order_item_not_found");
+
+    expect((await s.cashier.post(path).send({ reason: "Teh habis", itemIds: [teh.id] })).status).toBe(200);
+    expect((await s.cashier.post(path).send({ reason: "Teh habis", itemIds: [teh.id] })).body.error.code).toBe("item_already_voided");
+
+    await s.payCash(order.id, 20000);
+    const paid = await s.cashier.post(path).send({ reason: "Kopi habis", itemIds: [kopi.id] });
+    expect(paid.status).toBe(409);
+    expect(paid.body.error.code).toBe("order_already_paid");
+  });
+
+  it("order yang dibatalkan tidak lagi muncul di daftar perlu ditindaklanjuti", async () => {
+    const s = await setup();
+    const order = (await s.posOrder([{ productId: s.kopi.id, quantity: 1 }])).body.data;
+    const kopi = await s.ticketItem(order.id, "Kopi");
+    await s.kitchen.post(`${s.O}/kitchen/tickets/${kopi.ticketId}/items/${kopi.itemId}/unavailable`);
+    expect((await s.cashier.get(`${s.O}/orders?needsAttention=true`)).body.data).toHaveLength(1);
+
+    expect((await s.cashier.post(`${s.O}/orders/${order.id}/cancel`).send({ reason: "Kopi habis" })).status).toBe(200);
+    expect((await s.cashier.get(`${s.O}/orders?needsAttention=true`)).body.data).toHaveLength(0);
   });
 });

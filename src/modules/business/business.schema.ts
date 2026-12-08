@@ -1,5 +1,6 @@
 import z from "zod";
 import { isValidTimeZone } from "../../lib/validation";
+import { otpCodeSchema } from "../otp/otp.schema";
 
 const name = z.string().trim().min(2).max(100);
 const optionalText = (max: number) => z.string().trim().min(1).max(max);
@@ -44,6 +45,13 @@ export const createOutletSchema = z.object({
 
 export const outletStatusSchema = z.object({ active: z.boolean() });
 
+// Tutup business permanen: ketik ulang nama business + kode OTP (purpose BUSINESS_CLOSE).
+export const closeBusinessSchema = z.object({
+  confirmName: z.string().trim().min(1).max(100),
+  otpCode: otpCodeSchema,
+});
+
 export type CreateBusinessInput = z.infer<typeof createBusinessSchema>;
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;
 export type CreateOutletInput = z.infer<typeof createOutletSchema>;
+export type CloseBusinessInput = z.infer<typeof closeBusinessSchema>;

@@ -19,6 +19,7 @@ import {
 import { validateBody } from "../../middlewares/validate";
 import { requireAuth } from "../../middlewares/requireAuth";
 import * as otpController from "../otp/otp.controller";
+import { requestDeletionSchema } from "../account/account.schema";
 import { requestOtpSchema } from "../otp/otp.schema";
 
 export const router = Router();
@@ -75,6 +76,14 @@ router.post(
   loginLimiter,
   validateBody(googleLoginSchema),
   controller.GoogleLogin,
+);
+
+// Hapus akun (UU PDP). Minta OTP dulu: POST /auth/otp { purpose: "ACCOUNT_DELETION" }.
+router.post(
+  "/me/deletion",
+  requireAuth,
+  validateBody(requestDeletionSchema),
+  controller.RequestDeletion,
 );
 
 router.patch(

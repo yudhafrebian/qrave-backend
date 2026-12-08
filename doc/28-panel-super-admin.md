@@ -7,7 +7,7 @@ Semua endpoint di `/api/v1/admin` hanya untuk user dengan role **`SUPER_ADMIN`**
 Isinya dua kelompok:
 
 - **Modul `admin`** (`src/modules/admin`): kelola user, aktivasi paket manual, dan tombol pemicu job. Route rekening & penarikan juga dipasang di router ini, tapi kodenya ada di modul masing-masing.
-- **Modul `admin-panel`** (`src/modules/admin-panel`): dashboard, daftar & detail business, antrean "perlu refund", dan audit log.
+- **Modul `admin-panel`** (`src/modules/admin-panel`): dashboard, daftar & detail business, suspend business, antrean "perlu refund", dan audit log.
 
 Akun super admin dibuat lewat `npm run db:seed`. Lihat [08 · Otorisasi & Admin](08-otorisasi-admin.md). Folder Postman: **15. Super Admin** dan **25. Panel Super Admin**.
 
@@ -18,6 +18,8 @@ Akun super admin dibuat lewat `npm run db:seed`. Lihat [08 · Otorisasi & Admin]
 | GET | `/admin/dashboard` | Ringkasan platform |
 | GET | `/admin/businesses` | Daftar business + filter |
 | GET | `/admin/businesses/:id` | Detail business |
+| POST | `/admin/businesses/:id/suspend` | Suspend business |
+| POST | `/admin/businesses/:id/unsuspend` | Aktifkan kembali business |
 | POST | `/admin/businesses/:id/subscription` | Aktivasi paket manual |
 | GET | `/admin/payments/needs-refund` | Antrean pembayaran yang perlu dikembalikan |
 | POST | `/admin/payments/:id/mark-refunded` | Tandai sudah dikembalikan |
@@ -100,6 +102,7 @@ Tanpa `subscriptionStatus`, filter `plan` hanya melihat langganan `ACTIVE`/`PAST
   "name": "Kopi Senja",
   "slug": "kopi-senja",
   "active": true,
+  "suspendedAt": null,
   "createdAt": "…",
   "owners": [{ "id": "…", "name": "Budi", "email": "owner@test.com" }],
   "outletCount": 1,
@@ -119,11 +122,49 @@ Tanpa `subscriptionStatus`, filter `plan` hanya melihat langganan `ACTIVE`/`PAST
 
 | Field | Isi |
 |---|---|
-| Data business | `id`, `name`, `slug`, `legalName`, `phone`, `email`, `address`, `active`, `createdAt` |
+| Data business | `id`, `name`, `slug`, `legalName`, `phone`, `email`, `address`, `active`, `suspendedAt`, `suspendReason`, `createdAt` |
 | `members` | Anggota business (`role` + user `id`, `name`, `email`, `active`), urut waktu bergabung |
 | `outlets` | `id`, `name`, `code`, `timezone`, `active`, `createdAt` |
 | `subscriptions` | 20 langganan terakhir, terbaru dulu, termasuk paket, interval, nominal, periode, dan 5 pembayaran terakhirnya |
 | `entitlement` | Paket yang **benar-benar berlaku** sekarang (hasil `getEntitlement`, termasuk masa tenggang). Lihat [22 · Paket & Langganan](22-paket-langganan.md) |
+
+### Suspend business
+
+Untuk penyalahgunaan (penipuan, konten terlarang), tunggakan, atau permintaan hukum. Data tidak dihapus dan bisa dipulihkan kapan saja.
+
+`POST /admin/businesses/:id/suspend`
+
+```json
+{ "reason": "Laporan penipuan dari beberapa pelanggan" }
+```
+
+`reason` wajib, 3–500 karakter. Response: `{ id, name, active: false, suspendedAt, suspendReason }`.
+
+| Kondisi | Hasil |
+|---|---|
+| Berhasil | `200`. Audit `business.suspend` (alasan di `newValues`), email ke semua OWNER |
+| Sudah disuspend | `409 business_already_suspended` |
+| Business sudah ditutup owner | `409 business_closed` (juga untuk unsuspend dan aktivasi paket manual) |
+| Id tidak ada | `404 business_not_found` |
+| `reason` kosong | `400 validation_failed` |
+
+`POST /admin/businesses/:id/unsuspend` dengan body opsional `{ "reason": "Sudah klarifikasi" }`. Kolom `suspendedAt` & `suspendReason` dikosongkan; nilai lamanya tersimpan di `oldValues` audit `business.unsuspend`. Belum disuspend → `409 business_not_suspended`.
+
+Baris business dikunci (`FOR UPDATE`) selama perubahan, jadi suspend paralel hanya berhasil sekali.
+
+**Efek suspend** (kolom yang dipakai tetap `Business.active = false`):
+
+| Bagian | Saat disuspend |
+|---|---|
+| Endpoint `/businesses/:id/...` dan `/outlets/:id/...` | Anggota (owner, admin, staf) → `403 business_suspended`. Orang luar tetap `404` |
+| `GET /businesses` (business saya) | Tetap muncul dengan `suspended: true`, supaya frontend bisa menampilkan halaman "usaha dinonaktifkan" |
+| Membuat business baru | OWNER business yang disuspend → `403 owner_business_suspended` (mencegah menghindari suspend). Staf tidak terpengaruh |
+| Menu & order QR publik | `404`, sama seperti meja tidak ada |
+| Realtime | Layar dapur/kasir yang terbuka menerima `business:suspended`, lalu dikeluarkan dari room. Join ulang → `business_suspended` |
+| Email pengingat perpanjangan paket | Tidak dikirim. Setelah aktif kembali, pengingat terdekat yang jatuh tempo dikirim |
+| Tetap berjalan | Webhook pembayaran yang sedang berlangsung, settlement saldo, `PAST_DUE`/`EXPIRED` paket, antrean penarikan yang sudah diajukan (super admin yang memutuskan memproses atau tidak) |
+
+**Alasan hanya untuk internal.** Email ke owner berbunyi "dinonaktifkan sementara, hubungi tim dukungan" tanpa alasan, dan API tenant tidak mengembalikan alasan. Alasan suspend sering berisi catatan investigasi; penjelasan ke owner dilakukan langsung oleh tim dukungan.
 
 ### Aktivasi paket manual
 
@@ -237,8 +278,8 @@ Urutan: terbaru dulu. Setiap baris membawa `user` (`id`, `name`, `email`), `busi
 
 | Endpoint | Catatan |
 |---|---|
-| `GET /admin/users?search=&page=&pageSize=` | Cari email/nama (tidak peka huruf besar). Hanya kolom aman (`publicUserSelect`), tanpa `passwordHash` |
-| `PATCH /admin/users/:id/status` | Body `{ "active": false }`. Menonaktifkan user langsung mencabut semua refresh token-nya |
+| `GET /admin/users?search=&page=&pageSize=` | Cari email/nama (tidak peka huruf besar). Hanya kolom aman (`publicUserSelect`), tanpa `passwordHash`. Termasuk `deletionScheduledAt` (menunggu dihapus) dan `deletedAt` (sudah dianonimkan) |
+| `PATCH /admin/users/:id/status` | Body `{ "active": false, "reason": "…" }` (`reason` opsional, 3–500 karakter). Menonaktifkan user langsung mencabut semua refresh token-nya dan memutus koneksi realtime-nya. Tercatat di audit `user.deactivate` / `user.activate`; status yang sama tidak menulis audit baru. Akun yang sudah dihapus → `409 user_deleted` |
 
 Aturan dan kode error (`cannot_change_own_status`, `cannot_change_super_admin`, `user_not_found`) dijelaskan di [08 · Otorisasi & Admin](08-otorisasi-admin.md#modul-admin).
 

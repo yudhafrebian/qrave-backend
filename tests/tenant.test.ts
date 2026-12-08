@@ -92,7 +92,7 @@ describe("loadBusinessContext", () => {
     ).toBe(404);
   });
 
-  it("id bukan UUID → 404, business nonaktif → 404", async () => {
+  it("id bukan UUID → 404, business disuspend → 403 business_suspended untuk anggotanya", async () => {
     const { ownerA, businessA } = await setup();
     expect(
       (await request(app).get("/businesses/abc").set(as(ownerA.id))).status,
@@ -101,10 +101,9 @@ describe("loadBusinessContext", () => {
       where: { id: businessA.id },
       data: { active: false },
     });
-    expect(
-      (await request(app).get(`/businesses/${businessA.id}`).set(as(ownerA.id)))
-        .status,
-    ).toBe(404);
+    const res = await request(app).get(`/businesses/${businessA.id}`).set(as(ownerA.id));
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("business_suspended");
   });
 
   it("tanpa login → 401", async () => {

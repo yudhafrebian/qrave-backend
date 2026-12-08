@@ -9,7 +9,11 @@ import {
   updateUserStatusSchema,
 } from "./admin.schema";
 import * as panel from "../admin-panel/admin-panel.controller";
-import { markRefundedSchema } from "../admin-panel/admin-panel.schema";
+import {
+  markRefundedSchema,
+  suspendBusinessSchema,
+  unsuspendBusinessSchema,
+} from "../admin-panel/admin-panel.schema";
 import { RunSettlement } from "../balance/balance.controller";
 import * as bank from "../bank-account/bank-account.controller";
 import { rejectSchema } from "../bank-account/bank-account.schema";
@@ -28,6 +32,16 @@ router.use(requireAuth, requireRole(Role.SUPER_ADMIN));
 router.get("/dashboard", panel.GetDashboard);
 router.get("/businesses", panel.ListBusinesses);
 router.get("/businesses/:id", panel.GetBusiness);
+router.post(
+  "/businesses/:id/suspend",
+  validateBody(suspendBusinessSchema),
+  panel.SuspendBusiness,
+);
+router.post(
+  "/businesses/:id/unsuspend",
+  validateBody(unsuspendBusinessSchema),
+  panel.UnsuspendBusiness,
+);
 router.get("/payments/needs-refund", panel.ListNeedsRefund);
 router.post(
   "/payments/:id/mark-refunded",

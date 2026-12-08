@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qrave API",
-    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.",
+    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -163,6 +163,22 @@
     },
     {
       "key": "posOrderId",
+      "value": ""
+    },
+    {
+      "key": "openBillOrderId",
+      "value": ""
+    },
+    {
+      "key": "openBillTotal",
+      "value": ""
+    },
+    {
+      "key": "shiftId",
+      "value": ""
+    },
+    {
+      "key": "closeBusinessId",
       "value": ""
     },
     {
@@ -3499,8 +3515,44 @@
     },
     {
       "name": "14. Pembayaran Manual",
-      "description": "Kasir mencatat pembayaran (tunai / EDC / QRIS statis). 1 order = 1 pembayaran PAID.",
+      "description": "Kasir mencatat pembayaran (tunai / EDC / QRIS statis). 1 order = 1 pembayaran PAID. Pembayaran tunai wajib ada shift kasir yang buka.",
       "item": [
+        {
+          "name": "Buka Shift Kasir",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts",
+            "description": "Kasir ke atas. Satu shift buka per outlet. Tanpa shift buka, bayar/refund tunai ditolak 409 shift_not_open. Lihat folder 28.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"openingCash\": 200000,\n  \"notes\": \"Modal awal\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('shiftId', pm.response.json().data.id);",
+                  "pm.test('OPEN', () => pm.expect(pm.response.json().data.status).to.eql('OPEN'));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Bayar Tunai - Uang Kurang (400)",
           "request": {
@@ -3540,11 +3592,15 @@
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{qrOrderId}}/payments",
-            "description": "Order QR yang dibayar → PLACED dan masuk dapur. Kembalian dihitung server.",
+            "description": "Order QR yang dibayar → PLACED dan masuk dapur. Kembalian dihitung server. Header `Idempotency-Key` (opsional) membuat request aman dikirim ulang.",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "pay-{{qrOrderId}}"
               }
             ],
             "body": {
@@ -3568,6 +3624,46 @@
                   "const d = pm.response.json().data;",
                   "pm.test('kembalian 26900', () => pm.expect(Number(d.payment.changeAmount)).to.eql(26900));",
                   "pm.test('order PLACED', () => pm.expect(d.order.status).to.eql('PLACED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bayar Tunai - Kirim Ulang dengan Idempotency-Key yang Sama",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{qrOrderId}}/payments",
+            "description": "Meniru koneksi putus lalu kasir mengirim ulang: respons pertama dikirim lagi (header `Idempotent-Replayed: true`), tidak ada pembayaran kedua.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "pay-{{qrOrderId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"CASH\",\n  \"cashReceived\": 50000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('replay', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.eql('true'));",
+                  "pm.test('payment sama', () => pm.expect(pm.response.json().data.payment.id).to.eql(pm.collectionVariables.get('qrPaymentId')));"
                 ]
               }
             }
@@ -7027,7 +7123,7 @@
     },
     {
       "name": "25. Panel Super Admin",
-      "description": "Ringkasan Qrave, daftar & detail business, antrean pembayaran yang perlu di-refund manual, dan audit log. Hanya SUPER_ADMIN.",
+      "description": "Ringkasan Qrave, daftar & detail business, suspend business, antrean pembayaran yang perlu di-refund manual, dan audit log. Hanya SUPER_ADMIN.",
       "item": [
         {
           "name": "1. Login Owner",
@@ -7176,7 +7272,219 @@
           ]
         },
         {
-          "name": "7. Antrean Perlu Refund",
+          "name": "7. Suspend Business",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/admin/businesses/{{businessId}}/suspend",
+            "description": "Penyalahgunaan / tunggakan. Anggota business mendapat 403 business_suspended, menu & order QR 404, layar realtime menerima business:suspended. Alasan hanya internal; owner menerima email tanpa alasan. Data & saldo tidak berubah.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji coba suspend dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('nonaktif + alasan', () => pm.expect([d.active, d.suspendReason]).to.eql([false, 'Uji coba suspend dari Postman']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Suspend Lagi (409)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/admin/businesses/{{businessId}}/suspend",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji coba suspend dari Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error business_already_suspended', () => pm.expect(pm.response.json().error.code).to.eql('business_already_suspended'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Login Owner",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Owner Buka Business (403)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}",
+            "description": "Frontend menampilkan halaman \"usaha dinonaktifkan, hubungi dukungan\"."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('error business_suspended', () => pm.expect(pm.response.json().error.code).to.eql('business_suspended'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11. Daftar Business Saya (ditandai suspended)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses",
+            "description": "Business yang disuspend tetap muncul dengan suspended: true (tanpa alasan)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json().data.find(x => x.id === pm.collectionVariables.get('businessId'));",
+                  "pm.test('suspended', () => pm.expect(b.suspended).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12. Login Super Admin Lagi",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "13. Aktifkan Kembali Business",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/admin/businesses/{{businessId}}/unsuspend",
+            "description": "Body opsional. Akses pulih seketika; owner menerima email \"aktif kembali\".",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Selesai uji coba\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('aktif', () => pm.expect(pm.response.json().data.active).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "14. Antrean Perlu Refund",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/admin/payments/needs-refund",
@@ -7196,11 +7504,11 @@
           ]
         },
         {
-          "name": "8. Tandai Sudah Direfund - Bukan Antrean (404)",
+          "name": "15. Tandai Sudah Direfund - Bukan Antrean (404)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/v1/admin/payments/00000000-0000-0000-0000-000000000000/mark-refunded",
-            "description": "Untuk kasus sungguhan: ganti id dengan id dari request 7.",
+            "description": "Untuk kasus sungguhan: ganti id dengan id dari request 14.",
             "header": [
               {
                 "key": "Content-Type",
@@ -7231,7 +7539,7 @@
           ]
         },
         {
-          "name": "9. Audit Log - Pembayaran",
+          "name": "16. Audit Log - Pembayaran",
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/admin/audit-logs?action=payment.&pageSize=20",
@@ -7686,6 +7994,769 @@
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "pm.test('daftar', () => pm.expect(Array.isArray(pm.response.json().data)).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "27. Struk & Slip Dapur",
+      "description": "Backend menyusun data struk (terstruktur + `text` lebar tetap 32/48 karakter). Pencetakan dilakukan aplikasi kasir: cetak browser, atau kirim `text` ke printer thermal (ESC/POS).",
+      "item": [
+        {
+          "name": "1. Lihat Pengaturan Struk",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/receipt-setting",
+            "description": "Semua staf outlet. Belum diatur → default kertas 58 mm."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Ubah Pengaturan Struk",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/receipt-setting",
+            "description": "MANAGER ke atas. PUT mengganti semuanya; field yang tidak dikirim kembali ke default. `paperWidth` 58 atau 80.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"header\": \"Buka 08.00-22.00\",\n  \"footer\": \"Terima kasih! IG @kopisenja\",\n  \"paperWidth\": 58,\n  \"taxId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('32 karakter', () => pm.expect(pm.response.json().data.charsPerLine).to.eql(32));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Cetak Struk Order POS",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{posOrderId}}/receipt",
+            "description": "Kasir ke atas. Order lunas → STRUK (dihitung). Belum dibayar → TAGIHAN. Tampilkan `data.text` di <pre> atau kirim ke printer."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('struk', () => pm.expect(d.type).to.eql('RECEIPT'));",
+                  "pm.test('ada teks', () => pm.expect(d.text).to.include('TOTAL'));",
+                  "console.log(d.text);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Cetak Ulang (SALINAN)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{posOrderId}}/receipt",
+            "description": "Cetakan ke-2 dst. bertanda SALINAN dan dicatat di audit log (`order.receipt-reprint`)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('salinan', () => pm.expect(d.isCopy).to.eql(true));",
+                  "pm.test('teks salinan', () => pm.expect(d.text).to.include('SALINAN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Slip Dapur",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{posOrderId}}/kitchen-slip",
+            "description": "Semua staf outlet. Item tanpa harga, tanpa item yang dihapus/tidak tersedia. Cadangan bila layar dapur mati."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('slip', () => pm.expect(pm.response.json().data.text).to.include('SLIP DAPUR'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "28. Shift Kasir, Open Bill & Diskon",
+      "description": "Shift kasir (modal awal, kas masuk/keluar, tutup dengan hitung uang), tambah item ke order yang belum dibayar (open bill), dan diskon manual oleh manager.",
+      "item": [
+        {
+          "name": "1. Shift Berjalan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts/current",
+            "description": "Kasir ke atas. KASIR menghitung buta: selama shift buka, angka sistem (`cash`, `sales`) bernilai null. MANAGER/OWNER melihat semuanya."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('shift buka', () => pm.expect(d.status).to.eql('OPEN'));",
+                  "pm.test('owner melihat angka', () => pm.expect(d.blind).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Kas Keluar - Beli Es Batu",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts/current/movements",
+            "description": "CASH_IN (tambah uang kecil) / CASH_OUT (belanja, setor ke owner). Kas keluar melebihi isi laci → 409 insufficient_drawer_cash.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CASH_OUT\",\n  \"amount\": 5000,\n  \"reason\": \"Beli es batu\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Order POS (Open Bill)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderType\": \"DINE_IN\",\n  \"tableId\": \"{{tableId}}\",\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1,\n      \"modifierOptionIds\": [\n        \"{{modifierOptionId}}\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('openBillOrderId', pm.response.json().data.id);",
+                  "pm.collectionVariables.set('openBillTotal', pm.response.json().data.total);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Tambah Item ke Order",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{openBillOrderId}}/items",
+            "description": "Kasir ke atas, selama order belum dibayar. Total dihitung ulang; order yang sudah di dapur mendapat tiket BARU berisi item tambahan. Mendukung Idempotency-Key.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "add-{{openBillOrderId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2,\n      \"modifierOptionIds\": [\n        \"{{modifierOptionId}}\"\n      ],\n      \"notes\": \"Pesanan tambahan\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('2 item', () => pm.expect(d.items.length).to.eql(2));",
+                  "pm.test('total naik', () => pm.expect(Number(d.total) > Number(pm.collectionVariables.get('openBillTotal'))).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Diskon 10%",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{openBillOrderId}}/discount",
+            "description": "MANAGER ke atas, order belum dibayar. PERCENT ikut menyesuaikan bila item berubah; AMOUNT tetap. Pajak & service dihitung dari subtotal - diskon.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"PERCENT\",\n  \"value\": 10,\n  \"reason\": \"Pelanggan tetap\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('persen', () => pm.expect(d.discountType).to.eql('PERCENT'));",
+                  "pm.test('diskon 10%', () => pm.expect(Number(d.discountAmount)).to.eql(Math.round(Number(d.subtotal) * 0.1)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Ganti Diskon Nominal 5.000",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{openBillOrderId}}/discount",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"AMOUNT\",\n  \"value\": 5000,\n  \"reason\": \"Promo pembukaan\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('5000', () => pm.expect(pm.response.json().data.discountAmount).to.eql('5000'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Bayar Tunai",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{openBillOrderId}}/payments",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"CASH\",\n  \"cashReceived\": 500000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Diskon Setelah Lunas (409)",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{openBillOrderId}}/discount",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"PERCENT\",\n  \"value\": 5,\n  \"reason\": \"Telat\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error order_already_paid', () => pm.expect(pm.response.json().error.code).to.eql('order_already_paid'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Tutup Shift",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts/current/close",
+            "description": "Kasir ke atas. Isi uang hasil hitung laci. Selisih = hitung - sistem (minus = kurang).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"countedCash\": 500000,\n  \"notes\": \"Tutup malam\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('CLOSED', () => pm.expect(d.status).to.eql('CLOSED'));",
+                  "pm.test('selisih', () => pm.expect(Number(d.difference)).to.eql(Number(d.countedCash) - Number(d.cash.expectedCash)));",
+                  "console.log('sistem', d.cash.expectedCash, '| hitung', d.countedCash, '| selisih', d.difference);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Kas Keluar Tanpa Shift (409)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts/current/movements",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CASH_OUT\",\n  \"amount\": 1000,\n  \"reason\": \"Coba\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error shift_not_open', () => pm.expect(pm.response.json().error.code).to.eql('shift_not_open'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11. Riwayat Shift",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts",
+            "description": "MANAGER ke atas. Filter: status, from, to (openedAt)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ada', () => pm.expect(pm.response.json().data.length > 0).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12. Detail Shift",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/shifts/{{shiftId}}",
+            "description": "MANAGER ke atas. Penjualan per metode, kas masuk/keluar, refund, sistem vs hitung."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('per metode', () => pm.expect(Array.isArray(pm.response.json().data.sales.byMethod)).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "29. Tutup Usaha & Hapus Akun",
+      "description": "Tutup business permanen (OWNER, kode OTP) memakai business uji terpisah, supaya data utama tidak ikut tertutup. Hapus akun sungguhan tidak dijalankan di sini karena akun owner akan terkunci 30 hari; alurnya diuji otomatis di tests/account-deletion.test.ts. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).",
+      "item": [
+        {
+          "name": "1. Login Owner",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Buat Usaha Uji",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Usaha Uji Tutup\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('closeBusinessId', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Cek Syarat Tutup",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{closeBusinessId}}/close-check",
+            "description": "OWNER. Penghalang: saldo outlet belum 0 (tersedia/tertahan), penarikan berjalan, shift kasir terbuka, pembayaran online menunggu."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('bisa ditutup', () => pm.expect(pm.response.json().data.closable).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Tutup - Nama Tidak Cocok (400)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{closeBusinessId}}/close",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmName\": \"Usaha Lain\",\n  \"otpCode\": \"000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('mismatch', () => pm.expect(pm.response.json().error.fields.confirmName).to.eql(['mismatch']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Kirim Kode - Tutup Usaha",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/otp",
+            "description": "Buka email owner, salin kode 6 digit ke variable `otpCode`.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"BUSINESS_CLOSE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Tutup Usaha (pakai kode)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{closeBusinessId}}/close",
+            "description": "Permanen. Business tidak bisa diakses lagi (404), langganan dibatalkan, layar realtime menerima business:closed. Riwayat transaksi tetap disimpan.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmName\": \"Usaha Uji Tutup\",\n  \"otpCode\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ditutup', () => pm.expect(pm.response.json().data.active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Buka Usaha yang Ditutup (404)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{closeBusinessId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Hapus Akun - Masih Punya Usaha (409)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/me/deletion",
+            "description": "Alur sebenarnya: POST /auth/otp { purpose: ACCOUNT_DELETION } → POST /auth/me/deletion { otpCode } → 202, akun terkunci dan dihapus 30 hari lagi. Login kembali sebelum itu = batal. Owner harus menutup semua usahanya dulu.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"otpCode\": \"000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('error account_has_business', () => pm.expect(pm.response.json().error.code).to.eql('account_has_business'));",
+                  "pm.test('daftar usaha', () => pm.expect(pm.response.json().error.fields.businesses.length > 0).to.eql(true));"
                 ]
               }
             }

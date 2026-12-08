@@ -43,8 +43,8 @@ Urutan pemasangan selalu: `requireAuth` → `load...Context` → `require...Role
 
 | Middleware | Parameter URL | Yang dilakukan |
 |---|---|---|
-| `loadBusinessContext` | `:businessId` | Cari `BusinessMember` milik user di business aktif. Tidak ada → 404. Mengisi `req.business = { id, role }` |
-| `loadOutletContext` | `:outletId` | Outlet & business harus aktif. User harus OWNER/ADMIN business pemilik outlet **atau** anggota outlet. Tidak keduanya → 404. Mengisi `req.outlet = { id, businessId, timezone, role }`, dan `req.business` bila user anggota business |
+| `loadBusinessContext` | `:businessId` | Cari `BusinessMember` milik user. Tidak ada → 404. Business disuspend → `403 business_suspended`. Mengisi `req.business = { id, role }` |
+| `loadOutletContext` | `:outletId` | Outlet & business harus aktif. User harus OWNER/ADMIN business pemilik outlet **atau** anggota outlet. Tidak keduanya → 404. Anggota outlet/business yang disuspend → `403 business_suspended`. Mengisi `req.outlet = { id, businessId, timezone, role }`, dan `req.business` bila user anggota business |
 | `requireBusinessRole(...roles)` | - | Role business tidak termasuk → 403. Di route outlet, staf outlet (tanpa `req.business`) → 403 |
 | `requireOutletRole(...roles)` | - | **OWNER/ADMIN business pemilik outlet selalu lolos.** Selain itu, role outlet harus termasuk daftar → 403 |
 | `requireFeature(feature)` | - | Cek flag fitur paket business. Tidak ada → `403 plan_feature_unavailable` dengan `fields: { feature: [...] }`. Lihat [22 · Paket & Langganan](22-paket-langganan.md) |
@@ -67,6 +67,8 @@ Logika akses outlet ada di `resolveOutletAccess(userId, outletId)`. Fungsi yang 
 
 Kalau orang luar mendapat 403, dia tahu id itu ada. Dengan 404, business milik orang lain tidak bisa dibedakan dari id yang memang tidak ada. Perilaku ini diuji di `tests/tenant.test.ts` ("business milik orang lain → 404, bukan 403").
 
+Pengecualian: **anggota** business yang disuspend super admin mendapat `403 business_suspended`. Mereka sudah tahu business itu ada, dan frontend perlu alasan yang jelas untuk menampilkan halaman "usaha dinonaktifkan". Lihat [28 · Panel Super Admin](28-panel-super-admin.md#suspend-business).
+
 ### Kenapa lupa memuat konteks dianggap bug?
 
 `requireBusinessRole` / `requireOutletRole` yang dipasang tanpa `load...Context` melempar `Error` biasa (jadi 500), bukan 403. Ini kesalahan developer saat menulis route, jadi sengaja dibuat terlihat. Pengecualian: di route outlet, staf outlet memang tidak punya `req.business`, sehingga `requireBusinessRole` cukup menjawab 403.
@@ -75,13 +77,15 @@ Kalau orang luar mendapat 403, dia tahu id itu ada. Dengan 404, business milik o
 
 | Method | Path | Akses | Catatan |
 |---|---|---|---|
-| `POST` | `/businesses` | Login | Membuat business + OWNER (pembuat) + subscription FREE dalam satu transaction. 201 |
-| `GET` | `/businesses` | Login | Daftar business tempat user jadi anggota business atau anggota salah satu outletnya |
+| `POST` | `/businesses` | Login | Membuat business + OWNER (pembuat) + subscription FREE dalam satu transaction. 201. OWNER business yang disuspend → `403 owner_business_suspended` |
+| `GET` | `/businesses` | Login | Daftar business tempat user jadi anggota business atau anggota salah satu outletnya. Tiap item punya `suspended` (true = disuspend super admin) |
 | `GET` | `/businesses/:businessId` | Anggota business | Detail + `entitlement` (paket aktif) + `myRole` |
 | `PATCH` | `/businesses/:businessId` | OWNER, ADMIN | Minimal satu field. `null` mengosongkan field opsional |
 | `GET` | `/businesses/:businessId/outlets` | OWNER, ADMIN | |
 | `POST` | `/businesses/:businessId/outlets` | OWNER, ADMIN | Cek kuota outlet. Outlet baru otomatis mendapat saldo 0 dan charge setting default (`NONE`) |
 | `PATCH` | `/businesses/:businessId/outlets/:outletId/status` | OWNER, ADMIN | Body `{ active }`. Mengaktifkan lagi dicek kuota outlet |
+| `GET` | `/businesses/:businessId/close-check` | OWNER | Syarat tutup usaha |
+| `POST` | `/businesses/:businessId/close` | OWNER | Tutup permanen (`confirmName` + OTP). Setelahnya business → 404 untuk semua anggota dan hilang dari `GET /businesses`. Lihat [33](33-hapus-akun-data-pribadi.md#tutup-usaha) |
 
 `POST /businesses`:
 

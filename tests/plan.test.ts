@@ -7,6 +7,8 @@ import { errorHandler } from "../src/middlewares/errorHandler";
 import { requireAuth } from "../src/middlewares/requireAuth";
 import { loadBusinessContext } from "../src/middlewares/tenant";
 import { requireFeature } from "../src/middlewares/requireFeature";
+import { FEATURES } from "../src/modules/plan/plan.constants";
+import { addInterval } from "../src/modules/plan/plan.service";
 import { createUser, resetDbWithPlans, setPlan } from "./helpers/db";
 import { agent, loginAs } from "./helpers/http";
 
@@ -80,5 +82,27 @@ describe("POST /admin/businesses/:id/subscription", () => {
     await createUser({ email: "sa@test.com", role: Role.SUPER_ADMIN });
     const { agent: sa } = await loginAs("sa@test.com");
     expect((await sa.post(path).send({ planCode: "GOLD", interval: "MONTHLY" })).status).toBe(404);
+  });
+});
+
+describe("addInterval", () => {
+  const at = (iso: string) => new Date(iso);
+  it("bulanan: tanggal yang tidak ada dibulatkan ke akhir bulan, jam tetap", () => {
+    expect(addInterval(at("2027-01-10T05:00:00Z"), "MONTHLY")).toEqual(at("2027-02-10T05:00:00Z"));
+    expect(addInterval(at("2027-01-31T05:00:00Z"), "MONTHLY")).toEqual(at("2027-02-28T05:00:00Z"));
+    expect(addInterval(at("2028-01-31T05:00:00Z"), "MONTHLY")).toEqual(at("2028-02-29T05:00:00Z"));
+    expect(addInterval(at("2027-03-31T05:00:00Z"), "MONTHLY")).toEqual(at("2027-04-30T05:00:00Z"));
+    expect(addInterval(at("2026-12-31T05:00:00Z"), "MONTHLY")).toEqual(at("2027-01-31T05:00:00Z"));
+  });
+
+  it("tahunan: 29 Feb → 28 Feb tahun berikutnya", () => {
+    expect(addInterval(at("2028-02-29T05:00:00Z"), "YEARLY")).toEqual(at("2029-02-28T05:00:00Z"));
+    expect(addInterval(at("2027-06-15T05:00:00Z"), "YEARLY")).toEqual(at("2028-06-15T05:00:00Z"));
+  });
+});
+
+describe("fitur paket", () => {
+  it("penarikan dana bukan fitur paket (saldo tetap bisa ditarik walau paket turun)", () => {
+    expect(FEATURES).not.toContain("withdrawal");
   });
 });

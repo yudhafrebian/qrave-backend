@@ -23,6 +23,17 @@ export const markRefundedSchema = z.object({
   reference: z.string().trim().min(1).max(100),
 });
 
+// Alasan internal (tidak dikirim ke owner), tercatat di business & audit log.
+export const suspendBusinessSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+
+// Body boleh kosong.
+export const unsuspendBusinessSchema = z.preprocess(
+  (v) => v ?? {},
+  z.object({ reason: z.string().trim().min(3).max(500).optional() }),
+);
+
 export const listAuditLogsQuerySchema = paginationQuerySchema.extend({
   businessId: z.uuid().optional(),
   outletId: z.uuid().optional(),

@@ -1,6 +1,6 @@
 import { prisma } from "../src/config/prisma";
 import { csvCell } from "../src/modules/report/report.service";
-import { addOutletMember, createUser, resetDbWithPlans, setPlan } from "./helpers/db";
+import { addOutletMember, createUser, openShift, resetDbWithPlans, setPlan } from "./helpers/db";
 import { loginAs } from "./helpers/http";
 
 beforeEach(resetDbWithPlans);
@@ -17,7 +17,9 @@ const setup = async (plan = "PRO") => {
   const B = `/api/v1/businesses/${businessId}`;
   const outlet = async (name: string, code: string, timezone: string) => {
     const res = await owner.post(`${B}/outlets`).send({ name, code, timezone });
-    return res.body.data?.id as string;
+    const id = res.body.data?.id as string;
+    if (id) await openShift(id);
+    return id;
   };
   const pusatId = await outlet("Pusat", "PST", "Asia/Jakarta");
   const O = `/api/v1/outlets/${pusatId}`;

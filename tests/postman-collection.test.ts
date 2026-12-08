@@ -93,6 +93,9 @@ it("koleksi Postman lolos semua test", async () => {
       }
       const url = sub(r.url).replace(vars.baseUrl!, "");
       let call = (agent as any)[r.method.toLowerCase()](url).set("X-Requested-With", "XMLHttpRequest");
+      for (const h of r.header ?? []) {
+        if (h.key !== "Content-Type") call = call.set(h.key, sub(h.value));
+      }
       if (r.body) call = call.set("Content-Type", "application/json").send(sub(r.body.raw));
       const res = await call;
       count++;

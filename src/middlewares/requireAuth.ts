@@ -22,10 +22,11 @@ export async function requireAuth(
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, role: true, active: true },
+    select: { id: true, email: true, name: true, role: true, active: true, deletionScheduledAt: true },
   });
 
-  if (!user || !user.active) throw unauthenticated();
+  // Akun yang menunggu dihapus tidak bisa dipakai (login ulang = batal hapus).
+  if (!user || !user.active || user.deletionScheduledAt) throw unauthenticated();
 
   req.user = {
     id: user.id,

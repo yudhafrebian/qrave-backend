@@ -33,6 +33,45 @@ export const createBusinessWithOwner = (
     data: { ...data, members: { create: { userId: ownerId, role: "OWNER" } } },
   });
 
+// User menjadi OWNER di business yang sedang disuspend?
+export const ownsSuspendedBusiness = async (userId: string) =>
+  (await prisma.businessMember.count({
+    where: { userId, role: "OWNER", business: { active: false, closedAt: null } },
+  })) > 0;
+
+// Hal yang menghalangi business ditutup. Dicek ulang di dalam transaction saat menutup.
+export const findCloseBlockers = async (db: Db, businessId: string) => {
+  const outlet = { businessId };
+  const [balances, pendingWithdrawals, openShifts, pendingPayments] = await Promise.all([
+    db.outletBalance.findMany({
+      where: {
+        outlet,
+        OR: [{ availableBalance: { not: 0 } }, { pendingBalance: { not: 0 } }],
+      },
+      select: {
+        outletId: true,
+        availableBalance: true,
+        pendingBalance: true,
+        outlet: { select: { name: true } },
+      },
+    }),
+    db.withdrawal.count({ where: { outlet, status: { in: ["PENDING", "PROCESSING"] } } }),
+    db.cashShift.count({ where: { outlet, status: "OPEN" } }),
+    db.payment.count({ where: { outlet, status: "PENDING" } }),
+  ]);
+  return { balances, pendingWithdrawals, openShifts, pendingPayments };
+};
+
+export const closeBusiness = (tx: Tx, businessId: string, at: Date) =>
+  tx.business.update({
+    where: { id: businessId },
+    data: { active: false, closedAt: at },
+    select: { id: true, name: true, active: true, closedAt: true },
+  });
+
+export const findOutletIds = async (db: Db, businessId: string) =>
+  (await db.outlet.findMany({ where: { businessId }, select: { id: true } })).map((o) => o.id);
+
 export const findBusinessById = (db: Db, businessId: string) =>
   db.business.findUnique({ where: { id: businessId } });
 
@@ -40,10 +79,11 @@ export const updateBusiness = (tx: Tx, businessId: string, data: Prisma.Business
   tx.business.update({ where: { id: businessId }, data });
 
 // Business tempat user jadi anggota business ATAU anggota salah satu outlet aktif.
+// Business yang disuspend tetap ikut (ditandai), supaya frontend bisa menampilkan alasannya.
 export const findBusinessesForUser = (userId: string) =>
   prisma.business.findMany({
     where: {
-      active: true,
+      closedAt: null,
       OR: [
         { members: { some: { userId } } },
         { outlets: { some: { active: true, members: { some: { userId } } } } },
@@ -54,6 +94,7 @@ export const findBusinessesForUser = (userId: string) =>
       id: true,
       name: true,
       slug: true,
+      active: true,
       members: { where: { userId }, select: { role: true } },
       outlets: {
         where: { active: true },

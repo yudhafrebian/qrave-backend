@@ -7,6 +7,7 @@ import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { FREE_PLAN_CODE } from "../plan/plan.constants";
 import { addInterval, startSubscription } from "../plan/plan.service";
 import { paginated, PaginationQuery } from "../../lib/pagination";
+import { disconnectUser } from "../../realtime/socket";
 
 export const listUsers = async (
   params: PaginationQuery & { search?: string | undefined },
@@ -15,12 +16,13 @@ export const listUsers = async (
   return paginated(items, total, params);
 };
 
+// Nonaktif: login, refresh token, dan request berikutnya ditolak; socket realtime diputus.
 export const updateUserStatus = async (
-  actorId: string,
   targetId: string,
-  active: boolean,
+  input: { active: boolean; reason?: string | undefined },
+  meta: AuditMeta,
 ) => {
-  if (actorId === targetId) {
+  if (meta.userId === targetId) {
     throw new HttpError(
       400,
       "cannot_change_own_status",
@@ -42,7 +44,25 @@ export const updateUserStatus = async (
     );
   }
 
-  return repo.setUserActive(targetId, active);
+  if (target.deletedAt) {
+    throw new HttpError(409, "user_deleted", undefined, "This account has been deleted");
+  }
+  if (target.active === input.active) return target;
+
+  const user = await prisma.$transaction(async (tx) => {
+    const user = await repo.setUserActive(tx, targetId, input.active);
+    await writeAudit(tx, {
+      ...meta,
+      action: input.active ? "user.activate" : "user.deactivate",
+      entity: "User",
+      entityId: targetId,
+      oldValues: { active: target.active },
+      newValues: { active: input.active, ...(input.reason && { reason: input.reason }) },
+    });
+    return user;
+  });
+  if (!input.active) disconnectUser(targetId);
+  return user;
 };
 
 // Aktivasi paket manual oleh super admin (mis. setelah transfer bank),
@@ -52,8 +72,11 @@ export const activateSubscription = async (
   input: { planCode: string; interval: BillingInterval },
   meta: AuditMeta,
 ) => {
-  const business = await prisma.business.findUnique({ where: { id: businessId }, select: { id: true } });
+  const business = await prisma.business.findUnique({ where: { id: businessId }, select: { id: true, closedAt: true } });
   if (!business) throw new HttpError(404, "business_not_found", undefined, "Business not found");
+  if (business.closedAt) {
+    throw new HttpError(409, "business_closed", undefined, "Business has been closed by its owner");
+  }
 
   const price = await prisma.planPrice.findFirst({
     where: { interval: input.interval, active: true, plan: { code: input.planCode, active: true } },
