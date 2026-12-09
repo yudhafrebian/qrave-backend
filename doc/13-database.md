@@ -129,7 +129,7 @@ Staf yang ditambahkan dengan email baru dibuat sebagai `User` tanpa `passwordHas
 | Model | Tujuan | Kolom penting |
 |---|---|---|
 | `Category` | Kategori menu, level business | unique `[businessId, name]`, `sortOrder`, `active` |
-| `Product` | Produk master, level business | `categoryId` (SetNull bila kategori dihapus), `sku` unique per business (null boleh banyak), `active` |
+| `Product` | Produk master, level business | `categoryId` (SetNull bila kategori dihapus), `sku` unique per business (null boleh banyak), `imageKey` (foto, URL disusun dari `MEDIA_BASE_URL`), `active` |
 | `ProductVariant` | Varian produk (mis. ukuran) | unique `[productId, name]`, `sortOrder` |
 | `OutletProduct` | Harga & ketersediaan produk di satu outlet | `price`, `active`, `soldOutDate` (habis untuk tanggal bisnis itu, besoknya otomatis tersedia), unique `[outletId, productId]` |
 | `OutletProductVariant` | Harga varian di satu outlet | `price` **absolut** (menggantikan `OutletProduct.price`), `soldOutDate`, unique `[outletId, variantId]` |
@@ -326,6 +326,7 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261208044636_business_suspend` | Kolom `suspendedAt` dan `suspendReason` di `Business` |
 | `20261208062044_account_deletion` | `deletionRequestedAt`/`deletionScheduledAt`/`deletedAt` (+ index) di `User`, `closedAt` di `Business` + CHECK `Business_closed_inactive_check`, `OtpPurpose` `ACCOUNT_DELETION` & `BUSINESS_CLOSE` |
 | `20261208100000_order_outlet_created_index` | Index `Order(outletId, createdAt)` untuk daftar order kasir tanpa filter status (temuan [load test](34-load-test.md)) |
+| `20261209120000_product_image_key` | `Product.imageUrl` (URL bebas) diganti `imageKey` (key file foto di storage). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
 
 ### Jangan lupa `prisma generate`
 

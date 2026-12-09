@@ -104,6 +104,7 @@ Tambahan: penautan Google berdasarkan email **hanya** terjadi kalau Google menya
 | `loginLimiter` | 10 | login, google |
 | `emailLimiter` | 5 (gabungan) | register, resend-verification, forgot-password |
 | `passwordResetLimiter` | 10 | reset-password |
+| `uploadLimiter` | 60 | upload foto produk |
 
 Keterbatasan yang perlu diketahui:
 
@@ -131,6 +132,7 @@ Lihat [33 · Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md).
 
 - Semua body divalidasi Zod. Field yang tidak dikenal **dibuang**.
 - Ukuran body maksimal 100 KB.
+- Upload foto: maksimal 5 MB dan 50 juta piksel; format dicek dari isi file (JPEG/PNG/WebP); metadata EXIF (termasuk lokasi GPS) dibuang; file disimpan ulang sebagai WebP dengan key acak, sehingga file asli dari pengguna tidak pernah dilayani apa adanya. Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk).
 - Param `:id` divalidasi sebagai UUID, sehingga input aneh tidak sampai ke database dan menyebabkan 500.
 - `avatarUrl` dibatasi ke skema `https`.
 

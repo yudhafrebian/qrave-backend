@@ -25,9 +25,11 @@ Semua endpoint di bawah memakai `requireAuth` + `loadBusinessContext` + `require
 | `POST` | `/businesses/:businessId/categories` | `{ name, description?, sortOrder? }` → 201 |
 | `PATCH` | `/businesses/:businessId/categories/:categoryId` | `name`, `description`, `sortOrder`, `active` (minimal satu field) |
 | `GET` | `/businesses/:businessId/products` | Paginated. Query: `search`, `categoryId`, `active=true\|false` |
-| `POST` | `/businesses/:businessId/products` | `{ name, description?, sku?, imageUrl?, categoryId? }` → 201 |
+| `POST` | `/businesses/:businessId/products` | `{ name, description?, sku?, categoryId? }` → 201 |
 | `GET` | `/businesses/:businessId/products/:productId` | Detail + kategori, varian, modifier group terpasang |
-| `PATCH` | `/businesses/:businessId/products/:productId` | `name`, `description`, `sku`, `imageUrl`, `categoryId`, `active` |
+| `PATCH` | `/businesses/:businessId/products/:productId` | `name`, `description`, `sku`, `categoryId`, `active` |
+| `PUT` | `/businesses/:businessId/products/:productId/image` | Upload foto: `multipart/form-data`, field `image`. Lihat [Foto produk](#foto-produk) |
+| `DELETE` | `/businesses/:businessId/products/:productId/image` | Hapus foto. Produk tanpa foto tetap 200 |
 | `PUT` | `/businesses/:businessId/products/:productId/modifier-groups` | `{ modifierGroupIds: [...] }`, menggantikan seluruh daftar |
 | `POST` | `/businesses/:businessId/products/:productId/variants` | `{ name, sku?, sortOrder? }` → 201 |
 | `PATCH` | `/businesses/:businessId/products/:productId/variants/:variantId` | `name`, `sku`, `sortOrder`, `active` |
@@ -51,6 +53,64 @@ Tidak ada endpoint hapus. Data dimatikan dengan `active: false`, supaya order la
 | Produk/varian/group/opsi milik business lain | `404 not_found` (sama seperti id yang tidak ada) |
 | `minSelection` ≤ `maxSelection` (dicek juga saat update, gabungan nilai lama + baru) | `400 validation_failed` |
 | `priceAdjustment` dan harga: angka ≥ 0, maksimal 2 desimal | `400 validation_failed` |
+
+### Foto produk
+
+Satu foto per produk. Frontend mengirim file asli dari kamera atau galeri; backend yang memperkecil dan mengubah formatnya.
+
+```
+PUT /api/v1/businesses/:businessId/products/:productId/image
+Content-Type: multipart/form-data   (field "image": satu file)
+```
+
+Respons (juga di detail produk, daftar produk, dan menu outlet/QR):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "...", "name": "Kopi Susu",
+    "image": {
+      "small": "https://img.domainkamu.com/products/<productId>/<acak>-sm.webp",
+      "large": "https://img.domainkamu.com/products/<productId>/<acak>-lg.webp"
+    }
+  }
+}
+```
+
+`image` bernilai `null` kalau produk belum punya foto. Pakai `small` untuk daftar menu dan `large` untuk tampilan detail.
+
+**Yang dilakukan backend** (`src/lib/image.ts`, dengan library `sharp`):
+
+| Langkah | Alasan |
+|---|---|
+| Format dicek dari **isi file** (JPEG, PNG, WebP), bukan dari nama, ekstensi, atau `Content-Type` | File lain yang diganti namanya menjadi `.jpg` tetap ditolak |
+| Maksimal 5 MB dan 50 juta piksel | Menolak file raksasa dan "decompression bomb" (file kecil dengan resolusi sangat besar) |
+| Diputar sesuai orientasi EXIF | Foto dari HP tidak tampil miring |
+| Metadata (EXIF, termasuk lokasi GPS) **dibuang** | Lokasi atau info perangkat pemotret tidak ikut tersebar |
+| Dibuat dua versi WebP: `sm` (sisi terpanjang 400 px) dan `lg` (1200 px), kualitas 80. Gambar kecil tidak diperbesar | Ukuran file kecil, cepat dimuat di HP pelanggan |
+
+**Penyimpanan.** Di database hanya disimpan `Product.imageKey`, misalnya `products/<productId>/<acak>`. URL disusun dari `MEDIA_BASE_URL`, jadi pindah penyimpanan atau domain cukup mengganti env tanpa mengubah data. Setiap upload memakai key acak baru dan file tidak pernah ditimpa, sehingga browser dan CDN boleh menyimpannya selamanya (`Cache-Control: public, max-age=31536000, immutable`).
+
+| `STORAGE_DRIVER` | Tempat file | URL |
+|---|---|---|
+| `local` (default) | Folder `MEDIA_LOCAL_DIR` di server, dilayani backend di `/media` | `http://localhost:4000/media/...` saat development |
+| `s3` | Object storage kompatibel S3, misalnya Cloudflare R2 | `MEDIA_BASE_URL`, misalnya `https://img.domainkamu.com/...` |
+
+Variabelnya dijelaskan di [02 · Konfigurasi](02-konfigurasi.md#foto-produk), dan cara pakai di VPS di [35 · Deploy VPS](35-deploy-vps.md#foto-produk).
+
+**Urutan saat upload:** cek produk ada (404 sebelum file diproses) → proses gambar → simpan file baru → ganti `imageKey` di database (audit `product.image.update`) → hapus file lama. Kalau penyimpanan atau database gagal, file baru dihapus lagi dan foto lama tetap dipakai. Kalau dua upload untuk produk yang sama berjalan bersamaan, yang kalah mendapat `409 conflict`, bukan menimpa diam-diam. Gagal menghapus file lama hanya dicatat di log.
+
+| Kondisi | Respons |
+|---|---|
+| Tanpa file, atau field bukan `image`, atau lebih dari satu file | `400 validation_failed`, `fields.image` |
+| File lebih dari 5 MB | `413 payload_too_large` |
+| Bukan JPEG/PNG/WebP, atau file rusak | `422 invalid_image` |
+| Produk milik business lain / tidak ada | `404 not_found` |
+| Bukan OWNER/ADMIN business | `404` (sama seperti endpoint katalog lain) |
+| Lebih dari 60 upload per 15 menit dari satu IP | `429 too_many_attempts` |
+
+Order lama tidak menyimpan foto, jadi mengganti atau menghapus foto tidak memengaruhi riwayat transaksi.
 
 ### Varian
 
@@ -122,7 +182,7 @@ Menu dikelompokkan per kategori aktif (urut `sortOrder`, lalu nama). Kategori ta
         "id": "...", "name": "Kopi", "description": null,
         "products": [
           {
-            "id": "...", "name": "Latte", "description": null, "imageUrl": null, "categoryId": "...",
+            "id": "...", "name": "Latte", "description": null, "image": null, "categoryId": "...",
             "price": null,
             "soldOut": false,
             "variants": [

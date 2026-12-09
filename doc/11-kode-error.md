@@ -17,7 +17,7 @@ Semua error berbentuk:
 | 403 | `csrf_blocked` | Request non-GET tanpa header `X-Requested-With` | `requireCsrfHeader` |
 | 404 | `not_found` | Route tidak ada, atau record tidak ditemukan (Prisma `P2025`) | handler 404, `errorHandler` |
 | 409 | `conflict` | Bentrok unique constraint (`P2002`, `fields` berisi kolomnya) atau foreign key (`P2003`) | `errorHandler` |
-| 413 | `payload_too_large` | Body lebih dari 100 KB | body-parser |
+| 413 | `payload_too_large` | Body lebih dari 100 KB, atau file foto lebih dari 5 MB | body-parser, `src/middlewares/upload.ts` |
 | 400 | `invalid_idempotency_key` | Header `Idempotency-Key` bukan 8–128 karakter huruf/angka/`-`/`_` | `src/lib/idempotency.ts` |
 | 422 | `idempotency_key_reused` | `Idempotency-Key` sudah dipakai untuk request dengan isi berbeda. Buat key baru untuk aksi baru | `src/lib/idempotency.ts` |
 | 4xx | `client_error` | Error 4xx lain dari library | `errorHandler` |
@@ -121,6 +121,8 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 |---|---|---|---|
 | 400 | `validation_failed` | Aturan modifier group salah | `minSelection` lebih besar dari `maxSelection` |
 | 409 | `conflict` | Data kembar | Nama kategori, SKU produk, nama varian, nama meja, atau kode outlet sudah dipakai (unique constraint, `fields` berisi kolomnya) |
+| 409 | `conflict` | Foto produk diubah request lain | Dua upload/hapus foto produk yang sama berjalan bersamaan. Coba lagi |
+| 422 | `invalid_image` | File bukan gambar yang didukung | Upload foto produk bukan JPEG/PNG/WebP, atau filenya rusak |
 
 ### Order & dapur
 

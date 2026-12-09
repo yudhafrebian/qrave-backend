@@ -58,6 +58,20 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 | `RUN_JOBS` | tidak | `true` | `false` = instance ini tidak menjalankan job terjadwal. Lihat [30](30-job-terjadwal.md) |
 | `LOAD_TEST` | tidak | `false` | **Hanya untuk load test** (lokal/staging): payment gateway tiruan, email tidak dikirim, rate limit mati, dan log pemantau tiap 5 detik. Server menolak menyala bila `true` bersamaan dengan `NODE_ENV=production`. Lihat [34 · Load test](34-load-test.md) |
 
+### Foto produk
+
+| Variabel | Wajib | Default | Keterangan |
+|---|---|---|---|
+| `STORAGE_DRIVER` | tidak | `local` | `local` = folder di server, dilayani backend di `/media`. `s3` = object storage kompatibel S3 (Cloudflare R2, dll.). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
+| `MEDIA_LOCAL_DIR` | tidak | `uploads` | Folder untuk driver `local`, relatif terhadap folder kerja. Sudah di-`.gitignore`. Di Docker production: volume `media` (`/app/uploads`) |
+| `MEDIA_BASE_URL` | bila `s3` | `http://localhost:PORT/media` | URL publik awal file, tanpa `/` di akhir. Misalnya `https://img.domainkamu.com` (R2 + domain sendiri). Docker production mengisi default `https://API_DOMAIN/media` |
+| `S3_ENDPOINT` | bila `s3` | – | R2: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `S3_REGION` | tidak | `auto` | R2 memakai `auto`. Penyedia lain: sesuai dokumentasinya |
+| `S3_BUCKET` | bila `s3` | – | Nama bucket, misalnya `qrave-media` |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | bila `s3` | – | Buat token yang **dibatasi ke bucket ini saja** dengan izin baca & tulis object. Jangan di-commit |
+
+Server menolak menyala bila `STORAGE_DRIVER=s3` tetapi salah satu variabel yang wajib kosong. Saat test, storage selalu `local` lalu di-mock di memori (`tests/setup/mocks.ts`).
+
 ### Saldo, penarikan, dan job
 
 | Variabel | Wajib | Default | Keterangan |

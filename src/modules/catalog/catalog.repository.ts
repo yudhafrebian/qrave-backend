@@ -44,7 +44,7 @@ const productListSelect = {
   id: true,
   name: true,
   sku: true,
-  imageUrl: true,
+  imageKey: true,
   active: true,
   categoryId: true,
   category: { select: { id: true, name: true } },
@@ -117,6 +117,20 @@ export const updateProduct = (
   productId: string,
   data: Prisma.ProductUncheckedUpdateInput,
 ) => tx.product.update({ where: { id: productId }, data });
+
+// Ganti foto hanya bila foto lama masih sama dengan yang dibaca sebelumnya
+// (upload paralel → yang kalah mendapat count 0, bukan menimpa diam-diam).
+export const swapProductImageKey = (
+  tx: Tx,
+  businessId: string,
+  productId: string,
+  expectedKey: string | null,
+  imageKey: string | null,
+) =>
+  tx.product.updateMany({
+    where: { id: productId, businessId, imageKey: expectedKey },
+    data: { imageKey },
+  });
 
 // Ganti seluruh daftar modifier group sebuah produk; sortOrder = urutan array.
 export const replaceProductModifierGroups = async (
@@ -333,7 +347,7 @@ export const findMenuProducts = (businessId: string, outletId: string) =>
       id: true,
       name: true,
       description: true,
-      imageUrl: true,
+      imageKey: true,
       categoryId: true,
       outletPrices: {
         where: { outletId },

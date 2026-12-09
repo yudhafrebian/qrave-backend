@@ -492,7 +492,8 @@ model Product {
   name        String
   description String?
   sku         String?
-  imageUrl    String?
+  // Key foto di storage (tanpa ukuran/ekstensi), mis. "products/<id>/<acak>". URL disusun dari MEDIA_BASE_URL.
+  imageKey    String?
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

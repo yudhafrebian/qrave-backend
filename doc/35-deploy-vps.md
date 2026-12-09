@@ -116,6 +116,30 @@ Yang membuat penggantian mulus (sudah diuji, lihat [uji lokal](#uji-lokal-dengan
 
 **Rollback kode.** `git checkout <commit-lama>` lalu `bash deploy/scripts/deploy.sh --no-pull`. Migrasi tidak ikut mundur. Bila migrasi yang bermasalah, pulihkan dari backup yang dibuat otomatis sebelum migrasi (lihat di bawah).
 
+## Foto produk
+
+Dua pilihan, diatur di `deploy/.env` (variabel lengkap di [02 · Konfigurasi](02-konfigurasi.md#foto-produk)):
+
+| | Volume di VPS (default) | Cloudflare R2 (disarankan saat go-live) |
+|---|---|---|
+| Pengaturan | Tidak perlu apa-apa | `STORAGE_DRIVER=s3`, `S3_*`, `MEDIA_BASE_URL` |
+| URL foto | `https://API_DOMAIN/media/...` | `https://img.domainkamu.com/...` |
+| Yang melayani | app1/app2 (volume Docker `media`, dipakai bersama) | CDN Cloudflare, tidak membebani VPS |
+| Backup | **Tidak** ikut `backup.sh` | Disimpan R2 |
+
+Volume cocok untuk uji coba sebelum punya akun R2 dan domain. Untuk production, pakai R2: foto dilayani dari CDN dekat pengguna, bandwidth gratis, dan tidak hilang bila VPS rusak.
+
+**Memasang R2:**
+
+1. Di dashboard Cloudflare: aktifkan R2, lalu buat bucket, misalnya `qrave-media`.
+2. Bucket → *Settings* → *Custom Domains*: hubungkan `img.domainkamu.com`. DNS domain harus sudah dikelola Cloudflare. Subdomain bawaan `r2.dev` dibatasi dan hanya untuk uji coba.
+3. *Manage R2 API Tokens* → buat token dengan izin **Object Read & Write**, dibatasi ke bucket `qrave-media` saja. Catat Access Key ID, Secret Access Key, dan endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
+4. Isi `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, dan `MEDIA_BASE_URL=https://img.domainkamu.com` di `deploy/.env`, lalu `bash deploy/scripts/deploy.sh --no-pull`.
+
+Foto yang sudah terunggah ke volume **tidak** pindah otomatis ke R2. Kalau sudah ada, salin isi volume ke bucket dengan struktur folder yang sama (misalnya pakai rclone) sebelum mengganti driver; key di database tetap sama.
+
+Caddy menerima body sampai 6 MB khusus untuk path upload foto (`/api/v1/businesses/*/products/*/image`); request lain tetap maksimal 1 MB.
+
 ## Backup dan restore
 
 - **Otomatis:** tiap hari 02.00 WIB dan sebelum setiap migrasi. Disimpan di `/var/backups/qrave/` selama 14 hari (`BACKUP_KEEP_DAYS`). Log di `/var/log/qrave-backup.log`.
@@ -203,4 +227,5 @@ Lengkapi juga [16 · Checklist go-live](16-deployment.md#checklist-go-live).
 - [ ] Salinan backup ke luar VPS (rclone) aktif
 - [ ] Restore pernah diuji
 - [ ] Realtime layar dapur tersambung lewat `wss://API_DOMAIN`
+- [ ] Foto produk memakai R2 + domain sendiri (`MEDIA_BASE_URL`), upload dan tampil di menu sudah dicoba
 - [ ] Load test tahap 2 dijalankan dari komputer lain

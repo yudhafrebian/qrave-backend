@@ -7,7 +7,6 @@ const productName = z.string().trim().min(1).max(150);
 const description = z.string().trim().min(1).max(1000);
 const sortOrder = z.number().int().min(0).max(100_000);
 const sku = z.string().trim().toUpperCase().min(1).max(50);
-const imageUrl = z.url().max(500);
 
 const nonEmpty = (v: object) => Object.keys(v).length > 0;
 const nonEmptyMessage = { message: "Minimal satu field diisi" };
@@ -40,7 +39,6 @@ export const createProductSchema = z.object({
   name: productName,
   description: description.optional(),
   sku: sku.optional(),
-  imageUrl: imageUrl.optional(),
   categoryId: z.uuid().nullish(),
 });
 
@@ -49,7 +47,6 @@ export const updateProductSchema = z
     name: productName,
     description: description.nullable(),
     sku: sku.nullable(),
-    imageUrl: imageUrl.nullable(),
     categoryId: z.uuid().nullable(),
     active: z.boolean(),
   })

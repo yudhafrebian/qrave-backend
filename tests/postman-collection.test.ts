@@ -2,6 +2,7 @@
 // Regenerasi koleksi dulu bila scripts/postman-qrave.js berubah: npm run postman:generate.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import sharp from "sharp";
 import request from "supertest";
 import { app } from "../src/app";
 import { env } from "../src/config/env";
@@ -44,6 +45,9 @@ const CryptoJS = {
 };
 
 type Item = { name: string; item?: Item[]; request?: any; event?: any[] };
+
+const testImage = () =>
+  sharp({ create: { width: 800, height: 600, channels: 3, background: "#6f4e37" } }).png().toBuffer();
 
 it("koleksi Postman lolos semua test", async () => {
   await resetDbWithPlans();
@@ -96,7 +100,12 @@ it("koleksi Postman lolos semua test", async () => {
       for (const h of r.header ?? []) {
         if (h.key !== "Content-Type") call = call.set(h.key, sub(h.value));
       }
-      if (r.body) call = call.set("Content-Type", "application/json").send(sub(r.body.raw));
+      if (r.body?.mode === "formdata") {
+        // Meniru orang yang memilih file gambar di Postman.
+        for (const f of r.body.formdata) call = call.attach(f.key, await testImage(), "foto.png");
+      } else if (r.body) {
+        call = call.set("Content-Type", "application/json").send(sub(r.body.raw));
+      }
       const res = await call;
       count++;
 

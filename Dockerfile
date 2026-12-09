@@ -39,6 +39,8 @@ COPY package.json package-lock.json ./
 # --ignore-scripts: postinstall (prisma generate) tidak perlu; client sudah ada di dist/.
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# Folder foto (driver storage local). Volume Docker baru mewarisi pemilik folder ini.
+RUN mkdir -p uploads && chown node:node uploads
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \

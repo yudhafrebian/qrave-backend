@@ -10,7 +10,13 @@
 	encode zstd gzip
 
 	# Batas body: API menerima JSON maks 100 KB (express.json), sisakan ruang.
-	request_body {
+	# Kecuali upload foto produk: file maks 5 MB (dicek lagi di backend).
+	@upload path_regexp ^/api/v1/businesses/[^/]+/products/[^/]+/image$
+	@notUpload not path_regexp ^/api/v1/businesses/[^/]+/products/[^/]+/image$
+	request_body @upload {
+		max_size 6MB
+	}
+	request_body @notUpload {
 		max_size 1MB
 	}
 

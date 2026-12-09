@@ -38,3 +38,5 @@ export const loginLimiter = createLimiter("login", 10);
 export const emailLimiter = createLimiter("email", 5);
 export const passwordResetLimiter = createLimiter("password-reset", 10);
 export const publicLimiter = createLimiter("public", 120, 60 * 1000);
+// Upload foto: memproses gambar memakan CPU, batasi per IP.
+export const uploadLimiter = createLimiter("upload", 60);

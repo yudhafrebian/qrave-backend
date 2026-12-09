@@ -35,6 +35,11 @@ x-app: &app
     # Saat dihentikan (deploy): 5 detik health 503 sambil tetap melayani, agar Caddy
     # (cek tiap 3 detik) memindahkan trafik dulu. 5 s + maks 10 s tutup < stop_grace_period 20 s.
     SHUTDOWN_DRAIN_MS: 5000
+    # Foto produk. Default: driver local di volume "media" yang dibagi app1 & app2,
+    # dilayani lewat https://API_DOMAIN/media. Untuk R2: isi STORAGE_DRIVER=s3 dkk. di .env.
+    MEDIA_BASE_URL: ${MEDIA_BASE_URL:-https://${API_DOMAIN}/media}
+  volumes:
+    - media:/app/uploads
   depends_on:
     db:
       condition: service_healthy
@@ -135,5 +140,7 @@ services:
 
 volumes:
   pgdata:
+  # Foto (driver local). Tidak ikut backup.sh: untuk production sebaiknya R2 (lihat doc 35).
+  media:
   caddy_data:
   caddy_config:

@@ -6,6 +6,8 @@ import {
   requireBusinessRole,
   requireOutletRole,
 } from "../../middlewares/tenant";
+import { uploadLimiter } from "../../middlewares/rateLimit";
+import { uploadSingleImage } from "../../middlewares/upload";
 import { validateBody } from "../../middlewares/validate";
 import * as controller from "./catalog.controller";
 import {
@@ -75,6 +77,19 @@ businessCatalogRouter.patch(
   ...b,
   validateBody(updateProductSchema),
   controller.UpdateProduct,
+);
+// Foto produk: multipart/form-data, field "image" (JPEG/PNG/WebP, maks 5 MB).
+businessCatalogRouter.put(
+  "/:businessId/products/:productId/image",
+  uploadLimiter,
+  ...b,
+  uploadSingleImage("image"),
+  controller.UploadProductImage,
+);
+businessCatalogRouter.delete(
+  "/:businessId/products/:productId/image",
+  ...b,
+  controller.DeleteProductImage,
 );
 businessCatalogRouter.put(
   "/:businessId/products/:productId/modifier-groups",

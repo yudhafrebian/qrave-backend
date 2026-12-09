@@ -433,6 +433,8 @@ Semua: OWNER/ADMIN business.
 | POST | `/businesses/:businessId/products` | OWNER/ADMIN | Buat produk | [23](23-katalog-menu.md) |
 | GET | `/businesses/:businessId/products/:productId` | OWNER/ADMIN | Detail produk | [23](23-katalog-menu.md) |
 | PATCH | `/businesses/:businessId/products/:productId` | OWNER/ADMIN | Ubah produk | [23](23-katalog-menu.md) |
+| PUT | `/businesses/:businessId/products/:productId/image` | OWNER/ADMIN | Upload foto produk (multipart, field `image`, maks 5 MB) | [23](23-katalog-menu.md#foto-produk) |
+| DELETE | `/businesses/:businessId/products/:productId/image` | OWNER/ADMIN | Hapus foto produk | [23](23-katalog-menu.md#foto-produk) |
 | PUT | `/businesses/:businessId/products/:productId/modifier-groups` | OWNER/ADMIN | Ganti daftar modifier group yang terpasang di produk | [23](23-katalog-menu.md) |
 | POST | `/businesses/:businessId/products/:productId/variants` | OWNER/ADMIN | Tambah varian | [23](23-katalog-menu.md) |
 | PATCH | `/businesses/:businessId/products/:productId/variants/:variantId` | OWNER/ADMIN | Ubah varian | [23](23-katalog-menu.md) |

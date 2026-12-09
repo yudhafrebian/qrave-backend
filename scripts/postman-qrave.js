@@ -95,9 +95,10 @@ const variables = [
 
 const folders = (req) => {
   // Helper ringkas: status yang diharapkan + baris test tambahan.
-  const r = (name, method, path, { body, code = 200, description, test = [], pre, headers } = {}) =>
+  const r = (name, method, path, { body, file, code = 200, description, test = [], pre, headers } = {}) =>
     req(name, method, path, {
       ...(body !== undefined && { body }),
+      ...(file && { file }),
       ...(headers && { headers }),
       ...(description && { description }),
       ...(pre && { pre }),
@@ -275,7 +276,19 @@ const folders = (req) => {
         r("List Products", "GET", `${B}/products?page=1&pageSize=20&search=kopi`),
         r("Product Detail", "GET", `${B}/products/{{productId}}`),
         r("Update Product", "PATCH", `${B}/products/{{productId}}`, {
-          body: { imageUrl: "https://example.com/kopi-susu.jpg" },
+          body: { description: "Kopi susu gula aren, es batu sedikit" },
+        }),
+        r("Upload Foto Produk", "PUT", `${B}/products/{{productId}}/image`, {
+          file: "image",
+          description: "multipart/form-data, field `image`: JPEG/PNG/WebP maks 5 MB. Pilih file di tab Body sebelum dijalankan.",
+          test: ["pm.test('ada URL foto', () => pm.expect(pm.response.json().data.image.small).to.include('-sm.webp'));"],
+        }),
+        r("Upload Foto Produk - Tanpa File (400)", "PUT", `${B}/products/{{productId}}/image`, {
+          code: 400,
+          test: [errCode("validation_failed")],
+        }),
+        r("Hapus Foto Produk", "DELETE", `${B}/products/{{productId}}/image`, {
+          test: ["pm.test('foto kosong', () => pm.expect(pm.response.json().data.image).to.eql(null));"],
         }),
         r("Create Product Bervarian", "POST", `${B}/products`, {
           body: { name: "Latte", categoryId: "{{categoryId}}" },

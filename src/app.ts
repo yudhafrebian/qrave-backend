@@ -9,6 +9,7 @@ import { logger } from "./lib/logger";
 import cookieParser from "cookie-parser";
 import { notFoundError } from "./lib/errors";
 import { isDraining } from "./lib/lifecycle";
+import { IMMUTABLE_CACHE_CONTROL } from "./lib/storage";
 import { errorHandler } from "./middlewares/errorHandler";
 import { api } from "./routes";
 
@@ -53,6 +54,25 @@ app.get("/api/health", async (_req, res) => {
 });
 
 app.use("/api/v1", api);
+
+// Foto (driver storage "local"): dilayani langsung dari folder. Dengan driver s3,
+// file dibaca dari MEDIA_BASE_URL (CDN) dan route ini tidak ada.
+if (env.STORAGE_DRIVER === "local") {
+  app.use(
+    "/media",
+    express.static(env.MEDIA_LOCAL_DIR, {
+      index: false,
+      dotfiles: "ignore",
+      redirect: false,
+      setHeaders: (res) => {
+        // Key tidak pernah ditimpa → boleh di-cache selamanya.
+        res.setHeader("Cache-Control", IMMUTABLE_CACHE_CONTROL);
+        // Helmet default "same-origin" memblokir <img> dari domain frontend.
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      },
+    }),
+  );
+}
 
 app.use((_req, _res, next) => next(notFoundError()));
 app.use(errorHandler);

@@ -13,3 +13,4 @@ loadtest
 deploy
 *.log
 src/generated
+uploads

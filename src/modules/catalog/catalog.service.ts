@@ -4,6 +4,9 @@ import { emitToCashier } from "../../realtime/socket";
 import type { Prisma } from "../../generated/prisma/client";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
+import { imageFileKeys, imageUrls, newImageKey, processImage } from "../../lib/image";
+import { logger } from "../../lib/logger";
+import { getStorage } from "../../lib/storage";
 import { paginated } from "../../lib/pagination";
 import { assertAllFound, ensureFound } from "../../lib/tenant-guard";
 import type {
@@ -51,6 +54,12 @@ const audit = (
     oldValues,
     newValues,
   });
+
+// Respons produk: imageKey (internal) diganti `image: { small, large } | null`.
+const withImage = <T extends { imageKey: string | null }>(product: T) => {
+  const { imageKey, ...rest } = product;
+  return { ...rest, image: imageUrls(imageKey) };
+};
 
 // categoryId di body harus milik business yang sama → kalau tidak, 400.
 const assertCategoryInBusiness = async (
@@ -119,11 +128,13 @@ export const listProducts = async (
   query: ListProductsQuery,
 ) => {
   const { items, total } = await repo.findProducts(businessId, query);
-  return paginated(items, total, query);
+  return paginated(items.map(withImage), total, query);
 };
 
 export const getProduct = async (businessId: string, productId: string) =>
-  ensureFound(await repo.findProductDetail(prisma, businessId, productId));
+  withImage(
+    ensureFound(await repo.findProductDetail(prisma, businessId, productId)),
+  );
 
 export const createProduct = (ctx: Ctx, input: CreateProductInput) =>
   prisma.$transaction(async (tx) => {
@@ -141,7 +152,7 @@ export const createProduct = (ctx: Ctx, input: CreateProductInput) =>
       null,
       product,
     );
-    return product;
+    return withImage(product);
   });
 
 export const updateProduct = (
@@ -156,8 +167,115 @@ export const updateProduct = (
     await assertCategoryInBusiness(tx, ctx.businessId, input.categoryId);
     const after = await repo.updateProduct(tx, productId, input);
     await audit(tx, ctx, "product.update", "Product", productId, before, after);
-    return after;
+    return withImage(after);
   });
+
+// Hapus file foto lama setelah database berubah. Gagal hapus tidak menggagalkan request:
+// file yatim hanya memakan sedikit ruang, sedangkan foto yang sudah tersimpan tetap benar.
+const deleteImageFiles = async (baseKey: string | null) => {
+  if (!baseKey) return;
+  const keys = imageFileKeys(baseKey).map((f) => f.key);
+  try {
+    await getStorage().delete(keys);
+  } catch (err) {
+    logger.warn({ err, keys }, "gagal menghapus file foto lama");
+  }
+};
+
+// Upload foto produk: proses (validasi + WebP 2 ukuran) → simpan ke storage → ganti key
+// di database → hapus file lama. Produk dicek dulu supaya file untuk produk business lain
+// atau yang tidak ada tidak sempat diproses.
+export const uploadProductImage = async (
+  ctx: Ctx,
+  productId: string,
+  file: Buffer,
+) => {
+  const before = ensureFound(
+    await repo.findProductById(prisma, ctx.businessId, productId),
+  );
+  const images = await processImage(file);
+
+  const baseKey = newImageKey(`products/${productId}`);
+  const files = imageFileKeys(baseKey);
+  const storage = getStorage();
+  let after;
+  try {
+    await Promise.all(
+      files.map((f) => storage.put(f.key, images[f.size], "image/webp")),
+    );
+    after = await prisma.$transaction(async (tx) => {
+      const { count } = await repo.swapProductImageKey(
+        tx,
+        ctx.businessId,
+        productId,
+        before.imageKey,
+        baseKey,
+      );
+      if (count === 0) {
+        throw new HttpError(
+          409,
+          "conflict",
+          undefined,
+          "Product image was changed by another request, try again",
+        );
+      }
+      await audit(
+        tx,
+        ctx,
+        "product.image.update",
+        "Product",
+        productId,
+        { imageKey: before.imageKey },
+        { imageKey: baseKey },
+      );
+      return ensureFound(
+        await repo.findProductById(tx, ctx.businessId, productId),
+      );
+    });
+  } catch (err) {
+    // Database tidak jadi berubah → file baru tidak dipakai siapa pun.
+    await deleteImageFiles(baseKey);
+    throw err;
+  }
+  await deleteImageFiles(before.imageKey);
+  return withImage(after);
+};
+
+// Hapus foto produk. Produk tanpa foto → tetap 200 (idempoten).
+export const deleteProductImage = async (ctx: Ctx, productId: string) => {
+  const before = ensureFound(
+    await repo.findProductById(prisma, ctx.businessId, productId),
+  );
+  if (!before.imageKey) return withImage(before);
+  await prisma.$transaction(async (tx) => {
+    const { count } = await repo.swapProductImageKey(
+      tx,
+      ctx.businessId,
+      productId,
+      before.imageKey,
+      null,
+    );
+    if (count === 0) {
+      throw new HttpError(
+        409,
+        "conflict",
+        undefined,
+        "Product image was changed by another request, try again",
+      );
+    }
+    await audit(
+      tx,
+      ctx,
+      "product.image.delete",
+      "Product",
+      productId,
+      { imageKey: before.imageKey },
+      { imageKey: null },
+    );
+  });
+  await deleteImageFiles(before.imageKey);
+  return withImage({ ...before, imageKey: null });
+};
 
 export const setProductModifierGroups = (
   ctx: Ctx,
@@ -189,8 +307,8 @@ export const setProductModifierGroups = (
       },
       { modifierGroupIds },
     );
-    return ensureFound(
-      await repo.findProductDetail(tx, ctx.businessId, productId),
+    return withImage(
+      ensureFound(await repo.findProductDetail(tx, ctx.businessId, productId)),
     );
   });
 
@@ -453,7 +571,7 @@ export const getOutletMenu = async (outlet: OutletRef) => {
         id: p.id,
         name: p.name,
         description: p.description,
-        imageUrl: p.imageUrl,
+        image: imageUrls(p.imageKey),
         categoryId: p.categoryId,
         // Harga varian = absolut. Kalau produk punya varian, harga diambil dari varian.
         price: hasVariants ? null : p.outletPrices[0]!.price,

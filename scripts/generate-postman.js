@@ -20,6 +20,10 @@ const req = (name, method, path, opts = {}) => {
         body: json(opts.body),
       }),
       ...(!opts.body && opts.headers && { header: opts.headers }),
+      // Upload file (multipart). Di Postman, pilih file lewat kolom "Select Files".
+      ...(opts.file && {
+        body: { mode: "formdata", formdata: [{ key: opts.file, type: "file", src: [] }] },
+      }),
     },
     event: [],
   };

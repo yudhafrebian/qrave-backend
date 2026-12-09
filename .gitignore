@@ -10,3 +10,6 @@ coverage
 # Load test: data uji & hasil (bisa dibuat ulang)
 loadtest/.data
 loadtest/results
+
+# Foto yang diunggah saat development (STORAGE_DRIVER=local)
+/uploads

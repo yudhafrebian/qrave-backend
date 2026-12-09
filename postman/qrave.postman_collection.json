@@ -2407,7 +2407,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"imageUrl\": \"https://example.com/kopi-susu.jpg\"\n}",
+              "raw": "{\n  \"description\": \"Kopi susu gula aren, es batu sedikit\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2422,6 +2422,74 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload Foto Produk",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/products/{{productId}}/image",
+            "description": "multipart/form-data, field `image`: JPEG/PNG/WebP maks 5 MB. Pilih file di tab Body sebelum dijalankan.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('ada URL foto', () => pm.expect(pm.response.json().data.image.small).to.include('-sm.webp'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload Foto Produk - Tanpa File (400)",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/products/{{productId}}/image"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error validation_failed', () => pm.expect(pm.response.json().error.code).to.eql('validation_failed'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hapus Foto Produk",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/products/{{productId}}/image"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('foto kosong', () => pm.expect(pm.response.json().data.image).to.eql(null));"
                 ]
               }
             }

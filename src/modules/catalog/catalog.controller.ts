@@ -63,6 +63,20 @@ export const UpdateProduct = async (req: Request, res: Response) => {
   ok(res, await service.updateProduct(ctxFrom(req), productId, req.body));
 };
 
+export const UploadProductImage = async (req: Request, res: Response) => {
+  const productId = parseIdOr404(req.params.productId);
+  // req.file! aman: dijamin oleh uploadSingleImage di route.
+  ok(
+    res,
+    await service.uploadProductImage(ctxFrom(req), productId, req.file!.buffer),
+  );
+};
+
+export const DeleteProductImage = async (req: Request, res: Response) => {
+  const productId = parseIdOr404(req.params.productId);
+  ok(res, await service.deleteProductImage(ctxFrom(req), productId));
+};
+
 export const SetProductModifierGroups = async (req: Request, res: Response) => {
   const productId = parseIdOr404(req.params.productId);
   ok(

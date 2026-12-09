@@ -78,16 +78,48 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  // Penyimpanan foto (produk). local = folder di server, dilayani di /media
+  // (development, atau satu VPS dengan volume bersama). s3 = object storage
+  // kompatibel S3 (Cloudflare R2, dll.). Lihat doc 23 bagian Foto produk.
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  MEDIA_LOCAL_DIR: z.string().min(1).default("uploads"),
+  // URL publik awal file, tanpa "/" di akhir. Kosong + local = http://localhost:PORT/media.
+  MEDIA_BASE_URL: z
+    .string()
+    .url()
+    .transform((v) => v.replace(/\/+$/, ""))
+    .optional(),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().min(1).default("auto"),
+  S3_BUCKET: z.string().min(1).optional(),
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   // Mode load test (lokal / staging): payment gateway & email tiruan, rate limit mati.
   // Ditolak saat NODE_ENV=production. Lihat loadtest/README.md.
   LOAD_TEST: z
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
-}).refine((v) => !(v.NODE_ENV === "production" && v.LOAD_TEST), {
-  path: ["LOAD_TEST"],
-  message: "must not be true in production",
-});
+})
+  .refine((v) => !(v.NODE_ENV === "production" && v.LOAD_TEST), {
+    path: ["LOAD_TEST"],
+    message: "must not be true in production",
+  })
+  .superRefine((v, ctx) => {
+    if (v.STORAGE_DRIVER !== "s3") return;
+    const required = [
+      "S3_ENDPOINT",
+      "S3_BUCKET",
+      "S3_ACCESS_KEY_ID",
+      "S3_SECRET_ACCESS_KEY",
+      "MEDIA_BASE_URL",
+    ] as const;
+    for (const key of required) {
+      if (!v[key]) {
+        ctx.addIssue({ code: "custom", path: [key], message: "required when STORAGE_DRIVER=s3" });
+      }
+    }
+  });
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
