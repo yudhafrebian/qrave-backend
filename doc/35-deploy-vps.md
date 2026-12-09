@@ -159,9 +159,11 @@ Backup yang hanya ada di VPS ikut hilang bila VPS rusak atau terhapus, jadi kiri
 **1. Buat pasangan kunci di laptop** (bukan di VPS). Pasang age (`winget install FiloSottile.age` di Windows, `brew install age` di macOS), lalu:
 
 ```bash
-age-keygen -o qrave-backup-key.txt
+age-keygen -pq=false -o qrave-backup-key.txt
 # Public key: age1xxxxxxxx...   ← dipakai di langkah 3
 ```
+
+`-pq=false` wajib di age 1.4 ke atas. Tanpa itu, age membuat kunci *post-quantum* (`age1pq1...`, sangat panjang) yang tidak bisa dipakai oleh `age` versi Ubuntu (1.1) di VPS, sehingga enkripsi backup gagal. Kunci klasik (X25519) tetap sangat aman.
 
 Simpan isi `qrave-backup-key.txt` di password manager (sebagai secure note), lalu hapus filenya dari laptop. **Kalau private key hilang, backup di R2 tidak bisa dibuka sama sekali.**
 

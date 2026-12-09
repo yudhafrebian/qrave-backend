@@ -41,6 +41,11 @@ REMOTE_KEEP_DAYS="$(setting BACKUP_REMOTE_KEEP_DAYS 30)"
 
 # Dicek sebelum dump: salinan luar VPS tidak boleh gagal diam-diam atau terkirim tanpa enkripsi.
 if [[ -n "$REMOTE" ]]; then
+  if [[ "$RECIPIENT" == age1pq1* ]]; then
+    echo "BACKUP_AGE_RECIPIENT adalah kunci post-quantum (age1pq1...) yang tidak didukung age di server." >&2
+    echo "Buat ulang di laptop dengan: age-keygen -pq=false (lihat doc/35-deploy-vps.md)." >&2
+    exit 1
+  fi
   if [[ "$RECIPIENT" != age1* ]]; then
     echo "RCLONE_REMOTE diisi tetapi BACKUP_AGE_RECIPIENT (public key age1...) kosong/tidak valid." >&2
     echo "Backup TIDAK dikirim ke luar VPS tanpa enkripsi. Lihat doc/35-deploy-vps.md." >&2
