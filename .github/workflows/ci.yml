@@ -66,6 +66,17 @@ jobs:
           SMTP_USER=test
           SMTP_PASS=test
           MAIL_FROM="Starter CI <no-reply@test.local>"
+          # Nilai dummy: panggilan ke gateway di-mock di test, tidak ada request sungguhan.
+          PAYMENT_GATEWAY=midtrans
+          MIDTRANS_SERVER_KEY=ci-dummy-midtrans-server-key
+          DOKU_CLIENT_ID=ci-dummy-doku-client-id
+          DOKU_SECRET_KEY=ci-dummy-doku-secret-key
+          # 32 byte nol (base64), khusus CI. Jangan pernah dipakai di tempat lain.
+          DATA_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          SETTLEMENT_INTERVAL_MINUTES=0
+          WITHDRAWAL_FEE=5000
+          BALANCE_HOLD_DAYS=2
+          RUN_JOBS=true
           EOF
 
       - name: Typecheck (app)
