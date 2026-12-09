@@ -14,6 +14,7 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 | `PORT` | tidak | `4000` | Port HTTP. Harus bilangan bulat positif (bukan `0`) |
 | `APP_NAME` | tidak | `Vlairwitch App` | Nama aplikasi yang muncul di subjek dan isi email. Ganti default di kode untuk project baru |
 | `WEB_ORIGIN` | tidak | `http://localhost:3000` | URL frontend. Dipakai untuk **CORS** (satu-satunya origin yang diizinkan) dan untuk **link di email** (`/verify-email`, `/reset-password`, `/login`, `/forgot-password`). Harus URL valid, tanpa garis miring di akhir |
+| `SHUTDOWN_DRAIN_MS` | tidak | `0` | Saat SIGTERM, instance tetap melayani selama sekian ms sambil `/api/health` menjawab 503, agar load balancer memindahkan trafik dulu (0–60000). Produksi Docker memakai `5000`, lihat [35 · Deploy VPS](35-deploy-vps.md) |
 | `TRUST_PROXY` | tidak | `0` | Jumlah proxy di depan aplikasi, diteruskan ke Express `trust proxy`. Lihat [penjelasan di bawah](#trust_proxy) |
 
 ### Database

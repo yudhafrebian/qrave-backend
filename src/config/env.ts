@@ -14,6 +14,9 @@ const schema = z.object({
   // Maksimal koneksi database per instance. Total semua instance harus di bawah
   // max_connections PostgreSQL (default 100, sisakan untuk migrasi & admin).
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
+  // Saat SIGTERM: berapa ms instance tetap melayani sambil /api/health = 503,
+  // supaya load balancer sempat memindahkan trafik sebelum server ditutup.
+  SHUTDOWN_DRAIN_MS: z.coerce.number().int().min(0).max(60_000).default(0),
   JWT_SECRET: z
     .string()
     .min(32, "JWT_SECRET must be at least 32 characters long"),

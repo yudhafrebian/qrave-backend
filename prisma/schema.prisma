@@ -1,7 +1,11 @@
 generator client {
-  provider   = "prisma-client"
-  output     = "../src/generated/prisma"
-  engineType = "client"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  engineType          = "client"
+  // Eksplisit: tanpa ini Prisma menebak dari tsconfig.json. Di Docker build tebakannya
+  // pernah salah (ESM + import ".ts") sehingga server gagal start.
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
 }
 
 datasource db {

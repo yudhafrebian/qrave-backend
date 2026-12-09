@@ -8,6 +8,7 @@ import { REPLAYED_HEADER } from "./lib/idempotency";
 import { logger } from "./lib/logger";
 import cookieParser from "cookie-parser";
 import { notFoundError } from "./lib/errors";
+import { isDraining } from "./lib/lifecycle";
 import { errorHandler } from "./middlewares/errorHandler";
 import { api } from "./routes";
 
@@ -35,6 +36,10 @@ app.use(cookieParser());
 // Dipakai load balancer / platform untuk cek instance sehat.
 // redis: "disabled" bila REDIS_URL kosong; "down" membuat instance dianggap tidak sehat.
 app.get("/api/health", async (_req, res) => {
+  if (isDraining()) {
+    res.status(503).send({ ok: false, draining: true });
+    return;
+  }
   const redis = await pingRedis();
   try {
     await prisma.$queryRaw`SELECT 1`;

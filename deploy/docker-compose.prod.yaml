@@ -1,0 +1,139 @@
+# Stack production Qrave untuk satu VPS (acuan: Ubuntu, 2 vCPU, 4 GB RAM).
+#
+#   caddy  ─┬─► app1 ─┐
+#  (HTTPS)  └─► app2 ─┼─► db (PostgreSQL 17)
+#                     └─► redis (rate limit, realtime, kunci job antar instance)
+#   migrate: `prisma migrate deploy` sekali jalan sebelum app menyala.
+#
+# Jalankan dari folder deploy/:  docker compose -f docker-compose.prod.yaml up -d
+# Panduan lengkap: doc/35-deploy-vps.md. Semua rahasia ada di deploy/.env (tidak di-commit).
+
+name: qrave
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-app: &app
+  build:
+    context: ..
+    target: runtime
+  image: qrave-backend:latest
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    PORT: "4000"
+    # Di belakang satu proxy (Caddy).
+    TRUST_PROXY: "1"
+    DATABASE_URL: postgresql://qrave:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di deploy/.env}@db:5432/qrave
+    REDIS_URL: redis://redis:6379
+    # 2 instance × 20 = 40 koneksi, di bawah max_connections 100 (sisa untuk migrasi, backup, admin).
+    DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-20}
+    # Saat dihentikan (deploy): 5 detik health 503 sambil tetap melayani, agar Caddy
+    # (cek tiap 3 detik) memindahkan trafik dulu. 5 s + maks 10 s tutup < stop_grace_period 20 s.
+    SHUTDOWN_DRAIN_MS: 5000
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  # Beri waktu request yang sedang berjalan selesai saat deploy / restart (server.ts: 10 detik).
+  stop_grace_period: 20s
+  logging: *logging
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: qrave
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di deploy/.env}
+      POSTGRES_DB: qrave
+    # Disetel untuk RAM 4 GB (PostgreSQL ± 1,5 GB, sisanya Node, Redis, OS).
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=2560MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Tidak ada `ports`: database hanya bisa diakses dari jaringan internal Docker.
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qrave -d qrave"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Isinya hanya hitungan rate limit, kunci job, dan pub/sub realtime: tidak perlu disimpan.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  migrate:
+    build:
+      context: ..
+      target: tools
+    image: qrave-backend-tools:latest
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://qrave:${POSTGRES_PASSWORD}@db:5432/qrave
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  app1:
+    <<: *app
+  app2:
+    <<: *app
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?isi API_DOMAIN di deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?isi ACME_EMAIL di deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app1
+      - app2
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

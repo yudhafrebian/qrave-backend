@@ -1,0 +1,6 @@
+# File yang dijalankan di server Linux harus berakhiran baris LF, walau repo
+# di-checkout di Windows (core.autocrlf=true). CRLF membuat bash gagal ("\r: command not found").
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+.dockerignore   text eol=lf
+deploy/**       text eol=lf

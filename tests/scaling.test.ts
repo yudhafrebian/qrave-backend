@@ -1,6 +1,7 @@
 import request from "supertest";
 import { prisma } from "../src/config/prisma";
 import * as redisConfig from "../src/config/redis";
+import * as lifecycle from "../src/lib/lifecycle";
 import { withLock } from "../src/lib/lock";
 import app from "../src/app";
 
@@ -80,5 +81,12 @@ describe("GET /api/health", () => {
     const res = await request(app).get("/api/health");
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ ok: false, db: "up", redis: "down" });
+  });
+
+  it("sedang dimatikan (drain): 503 supaya trafik dipindah sebelum server ditutup", async () => {
+    jest.spyOn(lifecycle, "isDraining").mockReturnValue(true);
+    const res = await request(app).get("/api/health");
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ ok: false, draining: true });
   });
 });

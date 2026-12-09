@@ -31,33 +31,15 @@ npm start
 - `npm ci` juga menjalankan `prisma generate` (lewat `postinstall`).
 - `db:deploy` (`prisma migrate deploy`) aman dijalankan setiap deploy. Perintah ini hanya menerapkan migrasi yang belum diterapkan, dan tidak pernah mereset data.
 - Proses menangani `SIGTERM`: berhenti menerima koneksi baru, menyelesaikan request yang sedang berjalan, menutup koneksi database, lalu keluar (paksa keluar setelah 10 detik). Ini cocok dengan cara platform container menghentikan aplikasi.
-- Health check untuk platform: `GET /api/health` (200 jika database terhubung, dan Redis bila `REDIS_URL` diisi; selain itu 503).
+- Health check untuk platform: `GET /api/health` (200 jika database terhubung, dan Redis bila `REDIS_URL` diisi; selain itu 503). Selama fase drain saat dimatikan (`SHUTDOWN_DRAIN_MS`), health juga 503 agar load balancer memindahkan trafik lebih dulu.
 
-### Contoh Dockerfile
+### Docker dan VPS
 
-```dockerfile
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY package*.json ./
-COPY prisma ./prisma
-COPY prisma.config.ts ./
-RUN npm ci
-COPY . .
-RUN npm run build
+[`Dockerfile`](../Dockerfile) di root repo punya dua target: `runtime` (server API: hanya dependency production dan `dist/`, berjalan sebagai user `node`, dengan health check) dan `tools` (Prisma CLI untuk migrasi dan seed). Migrasi sengaja dipisah dari server supaya dijalankan **sekali per deploy**, bukan oleh setiap instance.
 
-FROM node:20-alpine
-WORKDIR /app
-ENV NODE_ENV=production
-COPY --from=build /app/package*.json ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/prisma ./prisma
-COPY --from=build /app/prisma.config.ts ./
-EXPOSE 4000
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
-```
+Stack production lengkap untuk satu VPS (2 instance, PostgreSQL, Redis, Caddy HTTPS), skrip deploy tanpa downtime, serta backup dan restore ada di [35 · Deploy ke VPS](35-deploy-vps.md).
 
-`bcryptjs` dipilih (bukan `bcrypt` native) salah satunya supaya image Alpine seperti ini tidak butuh alat kompilasi native.
+`bcryptjs` dipilih (bukan `bcrypt` native) supaya image Alpine tidak butuh alat kompilasi native. Hash dan compare-nya dijalankan di worker thread supaya tidak memblokir request lain (lihat [34](34-load-test.md)).
 
 ## Vercel
 
@@ -79,7 +61,7 @@ Yang perlu diperhatikan:
 
 ## Banyak instance (load balancer)
 
-Satu instance sudah cukup untuk tahap awal. Kode sudah disiapkan untuk lebih dari satu instance, tapi **mati secara default**: baru aktif bila `REDIS_URL` diisi. Load balancer-nya sendiri (Nginx, Caddy, load balancer cloud, atau fitur platform) diatur di infrastruktur, bukan di kode.
+Satu instance sudah cukup untuk tahap awal. Kode sudah disiapkan untuk lebih dari satu instance, tapi **mati secara default**: baru aktif bila `REDIS_URL` diisi. Load balancer-nya sendiri (Nginx, Caddy, load balancer cloud, atau fitur platform) diatur di infrastruktur, bukan di kode. Stack VPS di [35](35-deploy-vps.md) sudah memakai 2 instance + Redis + Caddy.
 
 | Bagian | Satu instance (tanpa `REDIS_URL`) | Banyak instance (`REDIS_URL` diisi) |
 |---|---|---|

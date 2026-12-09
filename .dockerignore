@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.git
+.github
+.env
+.env.*
+!.env.example
+doc
+postman
+tests
+loadtest
+deploy
+*.log
+src/generated

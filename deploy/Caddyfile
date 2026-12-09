@@ -1,0 +1,59 @@
+# Reverse proxy + HTTPS otomatis (Let's Encrypt) untuk Qrave backend.
+# API_DOMAIN dan ACME_EMAIL diambil dari deploy/.env (lewat docker-compose.prod.yaml).
+# DNS A record API_DOMAIN harus sudah mengarah ke IP VPS sebelum Caddy menyala.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# Batas body: API menerima JSON maks 100 KB (express.json), sisakan ruang.
+	request_body {
+		max_size 1MB
+	}
+
+	# Socket.IO: koneksi awal lewat HTTP long-polling harus kembali ke instance yang
+	# sama → sticky berdasarkan IP. WebSocket diteruskan otomatis oleh Caddy.
+	handle /socket.io/* {
+		reverse_proxy app1:4000 app2:4000 {
+			lb_policy ip_hash
+			health_uri /api/health
+			health_interval 3s
+			health_timeout 2s
+			# Pasif: instance yang gagal sekali langsung dihindari 10 detik (saat deploy,
+			# container lama hilang dan DNS-nya bisa menggantung -> dial_timeout pendek).
+			fail_duration 10s
+			max_fails 1
+			transport http {
+				dial_timeout 1s
+			}
+			# Saat deploy satu instance mati sebentar: coba instance lain.
+			lb_try_duration 5s
+		}
+	}
+
+	# Semua request lain (API, webhook, health) dibagi rata ke kedua instance.
+	handle {
+		reverse_proxy app1:4000 app2:4000 {
+			lb_policy least_conn
+			health_uri /api/health
+			health_interval 3s
+			health_timeout 2s
+			# Pasif: instance yang gagal sekali langsung dihindari 10 detik (saat deploy,
+			# container lama hilang dan DNS-nya bisa menggantung -> dial_timeout pendek).
+			fail_duration 10s
+			max_fails 1
+			transport http {
+				dial_timeout 1s
+			}
+			lb_try_duration 5s
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}
