@@ -8,6 +8,7 @@
 #   - Docker Engine + Docker Compose plugin (repo resmi Docker)
 #   - firewall UFW: hanya SSH, HTTP, HTTPS
 #   - folder backup /var/backups/qrave + cron backup harian 02.00 WIB
+#   - age (enkripsi backup) dan rclone (salinan backup ke luar VPS, mis. Cloudflare R2)
 set -euo pipefail
 
 if [[ $EUID -ne 0 ]]; then
@@ -63,6 +64,13 @@ ufw --force enable
 # Catatan: port yang di-publish Docker (80/443 milik Caddy) melewati aturan UFW.
 # Karena itu database & Redis sengaja TIDAK di-publish di docker-compose.prod.yaml.
 
+echo "==> age + rclone (backup terenkripsi ke luar VPS)"
+DEBIAN_FRONTEND=noninteractive apt-get install -y age unzip
+if ! command -v rclone >/dev/null 2>&1; then
+  # Versi rclone di repo Ubuntu sering tertinggal; pakai installer resmi rclone.org.
+  curl -fsSL https://rclone.org/install.sh | bash
+fi
+
 echo "==> Folder backup + cron harian 02.00"
 install -d -m 0750 -o "$DEPLOY_USER" /var/backups/qrave
 cat > /etc/cron.d/qrave-backup <<EOF
@@ -77,3 +85,4 @@ echo "Selesai. Langkah berikutnya (lihat doc/35-deploy-vps.md):"
 echo "  1. Logout lalu login lagi (supaya user ${DEPLOY_USER} bisa memakai docker)"
 echo "  2. cp deploy/.env.example deploy/.env && chmod 600 deploy/.env, lalu isi"
 echo "  3. bash deploy/scripts/deploy.sh"
+echo "  4. Backup ke luar VPS: rclone config + BACKUP_AGE_RECIPIENT (doc 35, Backup dan restore)"

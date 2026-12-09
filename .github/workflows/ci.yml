@@ -93,3 +93,84 @@ jobs:
 
       - name: Verify email templates in dist
         run: test -f dist/emails/templates/layout.html.hbs
+
+  # Image production (Dockerfile): build, migrasi dengan image tools, lalu server
+  # dinyalakan dan /api/health dicek. Menangkap masalah yang hanya muncul di image
+  # Alpine (format modul Prisma, binary native sharp, file yang tidak ter-copy).
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: qrave
+          POSTGRES_PASSWORD: qrave
+          POSTGRES_DB: qrave
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qrave -d qrave"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image runtime
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          tags: qrave-backend:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build image tools (migrasi & seed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: tools
+          tags: qrave-backend-tools:ci
+          load: true
+          cache-from: type=gha
+
+      - name: Uji asap (Prisma Client + sharp di dalam image)
+        run: docker run --rm -v "$PWD/scripts/docker-smoke.js:/app/smoke.js:ro" --entrypoint node qrave-backend:ci smoke.js
+
+      - name: Env production dummy
+        run: |
+          cat > ci-docker.env <<'EOF'
+          NODE_ENV=production
+          PORT=4000
+          DATABASE_URL=postgresql://qrave:qrave@127.0.0.1:5432/qrave
+          JWT_SECRET=ci-secret-yang-panjangnya-minimal-tiga-puluh-dua-karakter
+          GOOGLE_CLIENT_ID=ci-google-client-id.apps.googleusercontent.com
+          SMTP_HOST=127.0.0.1
+          SMTP_USER=ci
+          SMTP_PASS=ci
+          MAIL_FROM=Qrave CI <no-reply@test.local>
+          DATA_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          RUN_JOBS=false
+          EOF
+
+      - name: Migrasi dengan image tools
+        run: docker run --rm --network host --env-file ci-docker.env qrave-backend-tools:ci
+
+      - name: Server menyala dan sehat
+        run: |
+          docker run -d --name qrave-ci --network host --env-file ci-docker.env qrave-backend:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs qrave-ci
+          exit 1

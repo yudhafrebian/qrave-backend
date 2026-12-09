@@ -161,7 +161,9 @@ Workflow ada di `.github/workflows/ci.yml` dan berjalan otomatis setiap kali:
 
 Kalau ada push baru ke branch yang sama saat CI masih berjalan, run lama dibatalkan (`concurrency`), sehingga yang diuji selalu commit terbaru dan kuota menit tidak terbuang. Workflow hanya punya izin baca (`permissions: contents: read`).
 
-### Langkah
+Ada dua job yang berjalan paralel: **Typecheck, test & build** dan **Docker image**.
+
+### Langkah job "Typecheck, test & build"
 
 | # | Langkah | Gunanya |
 |---|---|---|
@@ -171,9 +173,22 @@ Kalau ada push baru ke branch yang sama saat CI masih berjalan, run lama dibatal
 | 4 | Buat `.env.test` | File ini di-`.gitignore`, jadi dibuat di dalam workflow |
 | 5 | `npm run typecheck` | Cek tipe kode aplikasi |
 | 6 | `tsc -p tsconfig.test.json` | Cek tipe file test |
-| 7 | `npm test` | 88 test dengan PostgreSQL sungguhan |
+| 7 | `npm test` | Semua test dengan PostgreSQL sungguhan |
 | 8 | `npm run build` | Memastikan build berhasil |
 | 9 | Cek `dist/emails/templates` | Memastikan template email ikut tersalin ke hasil build |
+
+### Langkah job "Docker image"
+
+Menguji image production dari [`Dockerfile`](../Dockerfile), yang dipakai di VPS ([35](35-deploy-vps.md)). Masalah di image Alpine tidak terlihat di job test biasa, misalnya format modul Prisma Client, binary native `sharp`, atau file yang tidak ikut ter-copy.
+
+| # | Langkah | Gunanya |
+|---|---|---|
+| 1 | Build target `runtime` dan `tools` (Buildx, cache GitHub Actions) | Build kedua dan seterusnya jauh lebih cepat karena layer yang tidak berubah diambil dari cache |
+| 2 | [`scripts/docker-smoke.js`](../scripts/docker-smoke.js) di dalam container | Memuat seluruh aplikasi dan memproses satu gambar dengan `sharp` |
+| 3 | Image `tools` menjalankan `prisma migrate deploy` ke PostgreSQL kosong | Semua migrasi bisa dijalankan dari image production |
+| 4 | Server dinyalakan (`NODE_ENV=production`), lalu `/api/health` dicek sampai 60 detik | Server benar-benar bisa start dan terhubung ke database |
+
+Env di job ini nilai tiruan. Kalau langkah 4 gagal, log container ditampilkan.
 
 ### Database di CI
 
@@ -191,11 +206,11 @@ PostgreSQL 17 dijalankan sebagai *service container* dengan database `starter_db
 
 Buka tab **Actions** di repo GitHub. Setiap commit dan pull request mendapat tanda ✅ atau ❌. Klik run yang gagal untuk melihat log langkah yang bermasalah.
 
-Untuk mencegah merge saat CI gagal: **Settings → Rules → Rulesets → New branch ruleset** untuk `main`, lalu aktifkan **Require status checks to pass** dan pilih check **Typecheck, test & build**.
+Untuk mencegah merge saat CI gagal: **Settings → Rules → Rulesets → New branch ruleset** untuk `main`, lalu aktifkan **Require status checks to pass** dan pilih check **Typecheck, test & build** dan **Docker image**.
 
 ### Kuota
 
-Repo publik tidak dibatasi. Repo privat mendapat kuota gratis 2.000 menit per bulan, dan satu run project ini kira-kira memakan 1–2 menit.
+Repo publik tidak dibatasi. Repo privat mendapat kuota gratis 2.000 menit per bulan, dan satu run project ini kira-kira memakan 3–6 menit (dua job paralel; job Docker lebih cepat setelah cache terisi).
 
 ### Menyesuaikan
 

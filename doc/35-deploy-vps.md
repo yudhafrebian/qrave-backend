@@ -144,9 +144,61 @@ Caddy menerima body sampai 6 MB khusus untuk path upload foto (`/api/v1/business
 
 - **Otomatis:** tiap hari 02.00 WIB dan sebelum setiap migrasi. Disimpan di `/var/backups/qrave/` selama 14 hari (`BACKUP_KEEP_DAYS`). Log di `/var/log/qrave-backup.log`.
 - **Manual:** `bash deploy/scripts/backup.sh`
-- **Salinan di luar VPS (sangat disarankan):** backup yang hanya ada di VPS ikut hilang bila VPS rusak atau terhapus. Pasang [rclone](https://rclone.org/) ke object storage (Cloudflare R2, Backblaze B2, Google Drive, dll.), lalu tambahkan `RCLONE_REMOTE=nama-remote:folder` di baris cron `/etc/cron.d/qrave-backup`.
-- **Restore:** `bash deploy/scripts/restore.sh /var/backups/qrave/qrave-YYYYMMDD-HHMMSS.dump`. Skrip meminta konfirmasi, membuat backup kondisi sekarang dulu, menghentikan app, memulihkan data, lalu menyalakan app lagi.
+- **Restore:** `bash deploy/scripts/restore.sh /var/backups/qrave/qrave-YYYYMMDD-HHMMSS.dump`. Skrip mengecek file bisa dibaca, meminta konfirmasi, membuat backup kondisi sekarang dulu, menghentikan app, memulihkan data, lalu menyalakan app lagi.
 - **Uji restore** sesekali di server lain atau di laptop. Backup yang belum pernah dicoba dipulihkan belum terbukti bisa dipakai.
+
+### Salinan terenkripsi di luar VPS (Cloudflare R2)
+
+Backup yang hanya ada di VPS ikut hilang bila VPS rusak atau terhapus, jadi kirim salinannya ke R2. Backup berisi data pribadi (nama, email, nomor rekening yang dienkripsi), sehingga salinan yang keluar dari VPS **selalu dienkripsi** dengan [age](https://age-encryption.org/) memakai pasangan kunci:
+
+- **Public key** (`age1...`) disimpan di VPS. Hanya bisa mengenkripsi.
+- **Private key** disimpan di password manager, **tidak** di VPS. Hanya ini yang bisa membuka backup. Jadi orang yang mendapat akses ke bucket R2, atau token R2 yang bocor, tetap tidak bisa membaca isinya.
+
+`backup.sh` menolak mengirim backup kalau `RCLONE_REMOTE` diisi tetapi public key belum ada. Backup tidak pernah terkirim tanpa enkripsi.
+
+**1. Buat pasangan kunci di laptop** (bukan di VPS). Pasang age (`winget install FiloSottile.age` di Windows, `brew install age` di macOS), lalu:
+
+```bash
+age-keygen -o qrave-backup-key.txt
+# Public key: age1xxxxxxxx...   ← dipakai di langkah 3
+```
+
+Simpan isi `qrave-backup-key.txt` di password manager (sebagai secure note), lalu hapus filenya dari laptop. **Kalau private key hilang, backup di R2 tidak bisa dibuka sama sekali.**
+
+**2. Siapkan R2.** Buat bucket **terpisah** dari foto, misalnya `qrave-backup`, tanpa akses publik. Buat API token dengan izin **Object Read & Write** yang dibatasi ke bucket itu saja. Di VPS:
+
+```bash
+rclone config
+# n (new remote) → nama: r2 → Storage: s3 → provider: Cloudflare
+# access_key_id & secret_access_key: dari token R2
+# endpoint: https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+# sisanya default
+rclone lsd r2:            # harus menampilkan bucket qrave-backup
+```
+
+**3. Isi di `deploy/.env`:**
+
+```bash
+RCLONE_REMOTE=r2:qrave-backup
+BACKUP_AGE_RECIPIENT=age1xxxxxxxx...
+# BACKUP_REMOTE_KEEP_DAYS=30   (salinan di R2 lebih tua dihapus)
+```
+
+**4. Coba:** `bash deploy/scripts/backup.sh`, lalu `rclone ls r2:qrave-backup` harus menampilkan file `qrave-....dump.age`. Mulai saat itu, cron harian dan setiap deploy ikut mengirim salinan.
+
+**Memulihkan dari R2** (misalnya di VPS baru):
+
+```bash
+rclone copy r2:qrave-backup/qrave-YYYYMMDD-HHMMSS.dump.age /var/backups/qrave/
+nano ~/qrave-backup-key.txt        # tempel private key dari password manager
+chmod 600 ~/qrave-backup-key.txt
+AGE_IDENTITY=~/qrave-backup-key.txt bash deploy/scripts/restore.sh /var/backups/qrave/qrave-YYYYMMDD-HHMMSS.dump.age
+rm ~/qrave-backup-key.txt          # jangan tinggalkan private key di VPS
+```
+
+Hasil dekripsi hanya ditulis ke file sementara yang langsung dihapus setelah restore.
+
+Token di VPS bisa menghapus isi bucket. Kalau ingin perlindungan terhadap penyerang yang menguasai VPS, aktifkan **Bucket Lock** di bucket `qrave-backup` (Settings R2) supaya file tidak bisa dihapus sebelum umur tertentu, misalnya 30 hari.
 
 ## Uji lokal dengan Docker Desktop
 
@@ -224,7 +276,7 @@ Lengkapi juga [16 · Checklist go-live](16-deployment.md#checklist-go-live).
 - [ ] Seed dijalankan, password super admin diganti, `SEED_SUPERADMIN_PASSWORD` dihapus dari `.env`
 - [ ] Webhook gateway terdaftar dan diuji dengan satu transaksi
 - [ ] Backup manual berhasil, file ada di `/var/backups/qrave/`
-- [ ] Salinan backup ke luar VPS (rclone) aktif
+- [ ] Salinan backup terenkripsi ke R2 aktif (`rclone ls r2:qrave-backup` menampilkan `.dump.age`), private key age tersimpan di password manager
 - [ ] Restore pernah diuji
 - [ ] Realtime layar dapur tersambung lewat `wss://API_DOMAIN`
 - [ ] Foto produk memakai R2 + domain sendiri (`MEDIA_BASE_URL`), upload dan tampil di menu sudah dicoba
