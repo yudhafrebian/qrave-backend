@@ -15,7 +15,8 @@ const fakeRedis = () => {
       store.set(key, value);
       return "OK";
     }),
-    eval: jest.fn(async (_script: string, o: { keys: string[]; arguments: string[] }) => {
+    // Skrip lepas-kunci selalu dipanggil dengan tepat satu key dan satu argumen (token).
+    eval: jest.fn(async (_script: string, o: { keys: [string]; arguments: [string] }) => {
       if (store.get(o.keys[0]) !== o.arguments[0]) return 0;
       store.delete(o.keys[0]);
       return 1;
