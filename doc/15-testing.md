@@ -142,7 +142,7 @@ tests/
 
 ### Cakupan
 
-Saat ini **37 file test, 364 test**. Bagian auth (starter):
+Saat ini **37 file test, 365 test**. Bagian auth (starter):
 
 | File | Yang diuji |
 |---|---|

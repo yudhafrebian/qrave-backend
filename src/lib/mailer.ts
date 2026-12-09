@@ -17,6 +17,8 @@ export type MailMessage = {
 };
 
 export const sendMail = async (msg: MailMessage) => {
+  // Load test: jangan kirim email sungguhan (kuota SMTP & alamat palsu).
+  if (env.LOAD_TEST) return;
   await transporter.sendMail({ from: env.MAIL_FROM, ...msg });
 };
 
@@ -28,4 +30,7 @@ export const trySendMail = async (msg: MailMessage) => {
   }
 };
 
-export const verifyMailer = () => transporter.verify();
+export const verifyMailer = async () => {
+  if (env.LOAD_TEST) return true;
+  return transporter.verify();
+};

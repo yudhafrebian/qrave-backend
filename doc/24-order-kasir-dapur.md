@@ -416,9 +416,11 @@ Fungsi ini idempotent: kalau order sudah punya tiket, tidak dibuat lagi. Nomor t
 
 | Query | Hasil |
 |---|---|
-| (kosong) | Tiket aktif: `PENDING`, `IN_PROGRESS`, `READY` |
+| (kosong) | Tiket aktif: `PENDING`, `IN_PROGRESS`, dan `READY` yang **ordernya belum** `SERVED`/`COMPLETED`/`CANCELLED` |
 | `status=...` | Tiket dengan status itu (`PENDING`, `IN_PROGRESS`, `READY`, `CANCELLED`) |
 | `updatedSince=<ISO 8601>` | Semua tiket (status apa pun) yang berubah setelah waktu itu. Untuk polling |
+
+Tiket `READY` tetap tampil selama makanannya belum diambil. Begitu order diubah ke `SERVED` atau `COMPLETED`, tiketnya keluar dari daftar aktif. Tiket itu juga ditandai berubah (`updatedAt`) dan dikirim ulang lewat `kitchen:ticket` dengan `order.status` baru, supaya layar yang memakai polling `updatedSince` maupun realtime bisa menghapusnya. Aturan layar dapur: **hapus tiket berstatus `CANCELLED`, dan tiket `READY` yang `order.status`-nya `SERVED`, `COMPLETED`, atau `CANCELLED`.** Sebelumnya tiket `READY` tidak pernah keluar dari daftar aktif, sehingga di hari ramai (lebih dari 200 tiket) tiket baru tidak terlihat lagi. Ini ditemukan lewat [load test](34-load-test.md).
 
 Urut `sentAt` dari yang terlama, maksimal 200 tiket. Respons berisi `meta.serverTime`, yang diambil **sebelum** query. Pakai nilai itu sebagai `updatedSince` pada polling berikutnya supaya perubahan selama query tidak terlewat. Selain polling, tiket dikirim realtime lewat event `kitchen:ticket`. Lihat [29 · Realtime](29-realtime.md).
 

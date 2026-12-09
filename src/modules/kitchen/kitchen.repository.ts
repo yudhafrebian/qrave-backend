@@ -104,15 +104,29 @@ export const findTicketsForOrder = (
     include: ticketInclude,
   });
 
+// Order yang sudah sampai ke pelanggan (atau batal): tiket READY-nya tidak perlu
+// tampil lagi di layar dapur.
+export const ORDER_DONE_STATUSES: OrderStatus[] = ["SERVED", "COMPLETED", "CANCELLED"];
+
+// Tiket aktif: belum selesai dimasak, atau sudah siap tapi belum diambil/disajikan.
+// Tanpa syarat kedua, tiket READY menumpuk sepanjang hari dan (karena batas 200,
+// urut dari yang terlama) tiket baru tidak terlihat lagi.
+const activeTicketsWhere = {
+  OR: [
+    { status: { in: ["PENDING", "IN_PROGRESS"] } },
+    { status: "READY", order: { status: { notIn: ORDER_DONE_STATUSES } } },
+  ],
+} satisfies Prisma.KitchenTicketWhereInput;
+
 export const findTickets = (outletId: string, query: ListTicketsQuery) =>
   prisma.kitchenTicket.findMany({
     where: {
       outletId,
       ...(query.updatedSince
         ? { updatedAt: { gt: new Date(query.updatedSince) } }
-        : {
-            status: query.status ?? { in: ["PENDING", "IN_PROGRESS", "READY"] },
-          }),
+        : query.status
+          ? { status: query.status }
+          : activeTicketsWhere),
     },
     orderBy: { sentAt: "asc" },
     take: 200,
@@ -123,6 +137,14 @@ export const findTicket = (db: Db, outletId: string, ticketId: string) =>
   db.kitchenTicket.findFirst({
     where: { id: ticketId, outletId },
     include: ticketInclude,
+  });
+
+// Order disajikan / selesai: tiket READY-nya ditandai berubah supaya polling
+// updatedSince ikut menerimanya (layar dapur lalu menghapusnya).
+export const touchReadyTickets = (tx: Tx, orderId: string) =>
+  tx.kitchenTicket.updateMany({
+    where: { orderId, status: "READY" },
+    data: { updatedAt: new Date() },
   });
 
 // Kunci row tiket: dua koki yang menekan tombol bersamaan antre di sini.

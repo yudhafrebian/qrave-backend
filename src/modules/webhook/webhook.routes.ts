@@ -8,3 +8,5 @@ export const webhookRouter = Router();
 
 webhookRouter.post("/midtrans", controller.Notification("midtrans"));
 webhookRouter.post("/doku", controller.Notification("doku"));
+// Gateway tiruan untuk load test. Tanpa LOAD_TEST=true → 503.
+webhookRouter.post("/fake", controller.Notification("fake"));

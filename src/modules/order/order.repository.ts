@@ -139,7 +139,7 @@ export const findOrders = async (outletId: string, query: ListOrdersQuery) => {
         }
       : {}),
   };
-  const [items, total] = await prisma.$transaction([
+  const [rows, total] = await prisma.$transaction([
     prisma.order.findMany({
       where,
       orderBy: { createdAt: "desc" },
@@ -153,12 +153,22 @@ export const findOrders = async (outletId: string, query: ListOrdersQuery) => {
         total: true,
         createdAt: true,
         table: { select: { id: true, name: true } },
-        _count: { select: { items: true } },
       },
       ...toSkipTake(query),
     }),
     prisma.order.count({ where }),
   ]);
+
+  // Jumlah item dihitung terpisah untuk order di halaman ini saja. `_count` di
+  // findMany di atas membuat Prisma menghitung SELURUH tabel OrderItem (semua
+  // usaha) di setiap request, jadi makin lambat seiring data bertambah.
+  const counts = await prisma.orderItem.groupBy({
+    by: ["orderId"],
+    where: { orderId: { in: rows.map((r) => r.id) } },
+    _count: { _all: true },
+  });
+  const countByOrder = new Map(counts.map((c) => [c.orderId, c._count._all]));
+  const items = rows.map((r) => ({ ...r, _count: { items: countByOrder.get(r.id) ?? 0 } }));
   return { items, total };
 };
 

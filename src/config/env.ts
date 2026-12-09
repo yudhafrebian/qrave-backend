@@ -11,6 +11,9 @@ const schema = z.object({
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   DATABASE_URL: z.string().min(1),
   DIRECT_URL: z.string().min(1).optional(),
+  // Maksimal koneksi database per instance. Total semua instance harus di bawah
+  // max_connections PostgreSQL (default 100, sisakan untuk migrasi & admin).
+  DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(200).default(10),
   JWT_SECRET: z
     .string()
     .min(32, "JWT_SECRET must be at least 32 characters long"),
@@ -72,6 +75,15 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((v) => v === "true"),
+  // Mode load test (lokal / staging): payment gateway & email tiruan, rate limit mati.
+  // Ditolak saat NODE_ENV=production. Lihat loadtest/README.md.
+  LOAD_TEST: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+}).refine((v) => !(v.NODE_ENV === "production" && v.LOAD_TEST), {
+  path: ["LOAD_TEST"],
+  message: "must not be true in production",
 });
 
 const parsed = schema.safeParse(process.env);

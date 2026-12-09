@@ -50,6 +50,7 @@ import {
   createTicketForItems,
   createTicketForOrder,
   publishOrderTickets,
+  releaseReadyTickets,
 } from "../kitchen/kitchen.service";
 import { emitToCashier } from "../../realtime/socket";
 import * as repo from "./order.repository";
@@ -442,13 +443,13 @@ const setStatus = async (
     );
 };
 
-export const updateOrderStatus = (
+export const updateOrderStatus = async (
   outlet: OutletCtx,
   orderId: string,
   to: OrderStatus,
   meta: AuditMeta,
-) =>
-  prisma.$transaction(async (tx) => {
+) => {
+  const updated = await prisma.$transaction(async (tx) => {
     const order = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
     if (!canTransition(order.status, to))
       throw invalidTransition(order.status, to);
@@ -467,6 +468,7 @@ export const updateOrderStatus = (
     }
 
     await setStatus(tx, orderId, order.status, to);
+    if (to === "SERVED" || to === "COMPLETED") await releaseReadyTickets(tx, orderId);
     await writeAudit(tx, {
       ...meta,
       action: "order.update-status",
@@ -479,6 +481,11 @@ export const updateOrderStatus = (
     });
     return ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
   });
+
+  // Layar dapur menerima tiket READY dengan order.status baru → dihapus dari layar.
+  if (to === "SERVED" || to === "COMPLETED") await publishOrderTickets(outlet.id, orderId);
+  return updated;
+};
 
 // canManage = MANAGER outlet atau OWNER/ADMIN business.
 export const cancelOrder = async (

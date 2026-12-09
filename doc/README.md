@@ -63,6 +63,7 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 | 31 | [Struk & Slip Dapur](31-struk-cetak.md) | Pengaturan struk, struk/tagihan, cetak ulang (salinan), slip dapur, cara cetak di kasir |
 | 32 | [Shift Kasir](32-shift-kasir.md) | Buka/tutup shift, kas masuk/keluar, kas sistem vs hitung, hitung buta |
 | 33 | [Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md) | Hapus akun (UU PDP), tutup usaha, anonimisasi, retensi data pribadi |
+| 34 | [Load Test](34-load-test.md) | Skenario jam ramai dengan k6, cara menjalankan, hasil tahap 1, temuan dan perbaikannya |
 
 ## Ringkasan cepat
 

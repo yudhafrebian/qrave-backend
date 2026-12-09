@@ -325,6 +325,7 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261208032634_cash_shift_discount` | Tabel `CashShift` dan `CashMovement`, `shiftId`/`refundShiftId` di `Payment`, `shiftId` di `CashRefund`, kolom diskon manual di `Order`, plus partial unique dan CHECK di bawah |
 | `20261208044636_business_suspend` | Kolom `suspendedAt` dan `suspendReason` di `Business` |
 | `20261208062044_account_deletion` | `deletionRequestedAt`/`deletionScheduledAt`/`deletedAt` (+ index) di `User`, `closedAt` di `Business` + CHECK `Business_closed_inactive_check`, `OtpPurpose` `ACCOUNT_DELETION` & `BUSINESS_CLOSE` |
+| `20261208100000_order_outlet_created_index` | Index `Order(outletId, createdAt)` untuk daftar order kasir tanpa filter status (temuan [load test](34-load-test.md)) |
 
 ### Jangan lupa `prisma generate`
 

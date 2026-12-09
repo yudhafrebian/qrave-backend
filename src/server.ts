@@ -4,6 +4,7 @@ import { env } from "./config/env";
 import { prisma } from "./config/prisma";
 import { closeRedis } from "./config/redis";
 import { logger } from "./lib/logger";
+import { startLoadMonitor } from "./lib/load-monitor";
 import { verifyMailer } from "./lib/mailer";
 import { closeRealtime, initRealtime } from "./realtime/socket";
 import { startJobs, stopJobs } from "./jobs/scheduler";
@@ -13,10 +14,11 @@ const server = createServer(app);
 initRealtime(server);
 
 server.listen(env.PORT, () => {
-  logger.info(`project starter running on port ${env.PORT}`);
+  logger.info (`project starter running on port ${env.PORT}`);
 });
 
 startJobs();
+startLoadMonitor();
 
 verifyMailer()
   .then(() => logger.info("SMTP ready"))

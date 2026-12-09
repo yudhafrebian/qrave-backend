@@ -132,6 +132,32 @@ describe("alur masak", () => {
     expect(await orderStatus(s, order.id)).toBe("READY");
   });
 
+  it("tiket READY tetap tampil sampai order disajikan, lalu polling menerimanya", async () => {
+    const s = await setup();
+    const served = await s.posOrder();
+    const waiting = await s.posOrder();
+    for (const t of (await tickets(s.kitchen, s)).body.data) {
+      await s.kitchen.patch(`${s.O}/kitchen/tickets/${t.id}`).send({ status: "READY" });
+    }
+    // Siap tapi belum diambil: masih tampil.
+    expect((await tickets(s.kitchen, s)).body.data).toHaveLength(2);
+
+    const since = (await tickets(s.kitchen, s)).body.meta.serverTime;
+    await s.cashier.patch(`${s.O}/orders/${served.id}/status`).send({ status: "SERVED" });
+
+    const active = (await tickets(s.kitchen, s)).body.data;
+    expect(active.map((t: { order: { id: string } }) => t.order.id)).toEqual([waiting.id]);
+
+    // Polling menerima tiket order yang disajikan (dengan order.status baru) supaya dihapus.
+    const changed = (await tickets(s.kitchen, s, `?updatedSince=${encodeURIComponent(since)}`)).body.data;
+    expect(changed).toHaveLength(1);
+    expect(changed[0]).toMatchObject({ status: "READY", order: { id: served.id, status: "SERVED" } });
+
+    // Daftar order tetap menampilkan jumlah item per order.
+    const list = (await s.cashier.get(`${s.O}/orders`)).body.data;
+    expect(list.map((o: { _count: { items: number } }) => o._count.items)).toEqual([2, 2]);
+  });
+
   it("tidak bisa mundur (409); kasir tidak boleh mengubah (403) tapi boleh melihat", async () => {
     const s = await setup();
     await s.posOrder();

@@ -22,6 +22,7 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 |---|---|---|---|
 | `DATABASE_URL` | **ya** | | Connection string PostgreSQL. Dipakai aplikasi dan Prisma CLI |
 | `DIRECT_URL` | tidak | | Koneksi langsung (non-pooler) untuk penyedia seperti Neon atau Supabase. Saat ini hanya divalidasi, belum dipakai kode |
+| `DATABASE_POOL_SIZE` | tidak | `10` | Maksimal koneksi database per instance (1–200). Total semua instance harus di bawah `max_connections` PostgreSQL (default 100), sisakan untuk migrasi dan admin. Lihat [34 · Load test](34-load-test.md) |
 
 ### Autentikasi
 
@@ -54,6 +55,7 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 | `DOKU_IS_PRODUCTION` | tidak | `false` | `true` = `api.doku.com`, `false` = `api-sandbox.doku.com` |
 | `REDIS_URL` | tidak | – | `redis://…` atau `rediss://…`. Hanya untuk menjalankan **lebih dari satu instance** di belakang load balancer: rate limit, realtime, dan kunci job dibagi lewat Redis. Kosong = semua di memori proses. Lihat [16 · Banyak instance](16-deployment.md#banyak-instance-load-balancer) |
 | `RUN_JOBS` | tidak | `true` | `false` = instance ini tidak menjalankan job terjadwal. Lihat [30](30-job-terjadwal.md) |
+| `LOAD_TEST` | tidak | `false` | **Hanya untuk load test** (lokal/staging): payment gateway tiruan, email tidak dikirim, rate limit mati, dan log pemantau tiap 5 detik. Server menolak menyala bila `true` bersamaan dengan `NODE_ENV=production`. Lihat [34 · Load test](34-load-test.md) |
 
 ### Saldo, penarikan, dan job
 

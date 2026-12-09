@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { requireCsrfHeader } from "./middlewares/csrf";
-import { router as authRouter } from "../src/modules/auth/auth.routes";
-import { router as adminRouter } from "../src/modules/admin/admin.routes";
-import { router as planRouter } from "../src/modules/plan/plan.routes";
+import { router as authRouter } from "./modules/auth/auth.routes";
+import { router as adminRouter } from "./modules/admin/admin.routes";
+import { router as planRouter } from "./modules/plan/plan.routes";
 import { router as businessRouter } from "./modules/business/business.routes";
 import { router as outletRouter } from "./modules/outlet/outlet.routes";
 import {

@@ -687,6 +687,8 @@ model Order {
 
   @@unique([outletId, orderNumber])
   @@index([outletId, status, createdAt])
+  // Daftar order kasir tanpa filter status (urut terbaru).
+  @@index([outletId, createdAt])
   @@index([tableId])
   @@index([createdById])
 }

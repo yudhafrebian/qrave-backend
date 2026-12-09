@@ -22,7 +22,7 @@ const createLimiter = (name: string, limit: number, windowMs = 15 * 60 * 1000) =
     store: storeFor(name),
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    skip: () => env.NODE_ENV === "test",
+    skip: () => env.NODE_ENV === "test" || env.LOAD_TEST,
     handler: (_req, _res, next) =>
       next(
         new HttpError(

@@ -68,6 +68,11 @@ const createTicket = async (
 export const cancelTicketsForOrder = (tx: Tx, orderId: string) =>
   repo.cancelOpenTickets(tx, orderId);
 
+// Order disajikan / selesai: tiket READY keluar dari daftar aktif layar dapur.
+// Panggil publishOrderTickets setelah commit supaya layar dapur langsung tahu.
+export const releaseReadyTickets = (tx: Tx, orderId: string) =>
+  repo.touchReadyTickets(tx, orderId);
+
 // Sebagian item order dibatalkan (refund tunai): item tiketnya yang belum selesai
 // ikut CANCELLED, lalu status tiket & order dihitung ulang.
 export const cancelTicketItemsForOrderItems = async (

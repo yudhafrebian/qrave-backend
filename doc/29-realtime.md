@@ -138,11 +138,12 @@ Dikirim saat:
 | Order QR lunas lewat gateway | `payment.service` (notifikasi gateway) |
 | Status tiket / item diubah dapur | `kitchen.service` (`PATCH .../kitchen/tickets/...`) |
 | Item ditandai tidak tersedia | `kitchen.service` (`POST .../items/:itemId/unavailable`) |
+| Order diubah ke `SERVED` / `COMPLETED` (tiket `READY`-nya dikirim ulang dengan `order.status` baru) | `order.service` (`PATCH .../orders/:orderId/status`) |
 | Order dibatalkan | `order.service` (cancel) → tiket `CANCELLED` |
 | Pembayaran di-refund (kasir atau dashboard gateway) | `payment.service` → tiket `CANCELLED` |
 | Refund tunai sebagian/seluruh item | `payment.service` → item/tiket `CANCELLED` |
 
-Untuk kejadian tingkat order, server mengirim **semua tiket** order itu, satu event per tiket. Client cukup mengganti tiket dengan `id` yang sama; tiket `CANCELLED` (atau `READY`, sesuai kebutuhan layar) dihapus dari tampilan.
+Untuk kejadian tingkat order, server mengirim **semua tiket** order itu, satu event per tiket. Client cukup mengganti tiket dengan `id` yang sama; tiket `CANCELLED`, dan tiket `READY` yang `order.status`-nya `SERVED`/`COMPLETED`/`CANCELLED`, dihapus dari tampilan.
 
 ### `cashier:attention` (room kasir)
 
@@ -296,7 +297,8 @@ socket.on("kitchen:ticket", upsertTicket);
 
 function upsertTicket(ticket) {
   if (!lastUpdatedAt || ticket.updatedAt > lastUpdatedAt) lastUpdatedAt = ticket.updatedAt;
-  // ganti tiket dengan id yang sama; hapus dari layar kalau status CANCELLED
+  // ganti tiket dengan id yang sama; hapus dari layar kalau status CANCELLED,
+  // atau READY dengan order.status SERVED / COMPLETED / CANCELLED
 }
 ```
 
