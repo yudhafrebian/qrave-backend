@@ -227,7 +227,7 @@ Setiap meja (`RestaurantTable`) punya `qrToken` acak yang dicetak menjadi QR. Pe
 - Nama meja unik per outlet (`409 conflict`). Meja outlet lain → `404`.
 - `qrToken` = 16 byte acak dalam `base64url` (22 karakter), sehingga tidak bisa ditebak.
 - Respons meja untuk staf berisi `qrUrl` = `${WEB_ORIGIN}/t/${qrToken}`. Lihat [02 · Konfigurasi](02-konfigurasi.md).
-- `qrToken` tidak ikut disimpan di audit log.
+- Audit: `table.create`, `table.update`, `table.rotate-qr`. `qrToken` tidak ikut disimpan di audit log.
 
 ### Kapan dipakai rotate QR
 

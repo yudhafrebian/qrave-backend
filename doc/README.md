@@ -51,7 +51,7 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 | # | Dokumen | Isi |
 |---|---|---|
 | 21 | [Multi-tenant & Peran](21-multi-tenant.md) | Business, outlet, peran staf, akses 404/403, akun staf, batas paket |
-| 22 | [Paket & Langganan](22-paket-langganan.md) | Free/Basic/Pro, fitur per paket, checkout langganan, masa tenggang, turun ke Free |
+| 22 | [Paket & Langganan](22-paket-langganan.md) | Free/Basic/Pro, fitur per paket, checkout langganan, invoice, aktivasi manual, masa tenggang, turun ke Free |
 | 23 | [Katalog & Menu](23-katalog-menu.md) | Kategori, produk, varian, modifier, harga per outlet, meja & QR, tanda habis |
 | 24 | [Order, Kasir & Dapur](24-order-kasir-dapur.md) | Order POS & QR, harga & pajak, tambah item (open bill), diskon manual, status, pembayaran manual, layar dapur, item tidak tersedia, refund tunai |
 | 25 | [Pembayaran & Payment Gateway](25-pembayaran-gateway.md) | Adapter gateway (Midtrans, DOKU), webhook, bayar online order QR, antrean refund |
@@ -65,6 +65,7 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 | 33 | [Hapus Akun & Data Pribadi](33-hapus-akun-data-pribadi.md) | Hapus akun (UU PDP), tutup usaha, anonimisasi, retensi data pribadi |
 | 34 | [Load Test](34-load-test.md) | Skenario jam ramai dengan k6, cara menjalankan, hasil tahap 1, temuan dan perbaikannya |
 | 35 | [Deploy ke VPS](35-deploy-vps.md) | Docker Compose production (2 instance + PostgreSQL + Redis + Caddy HTTPS), deploy tanpa downtime, backup & restore |
+| 36 | [Panduan Frontend](36-panduan-frontend.md) | Urutan pengerjaan frontend dari awal sampai rilis: fondasi, akun, dashboard, QR pelanggan, POS, KDS, langganan, saldo, laporan, super admin, checklist rilis |
 
 ## Ringkasan cepat
 

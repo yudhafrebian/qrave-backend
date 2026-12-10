@@ -1,6 +1,6 @@
 # 17 · Integrasi Frontend
 
-Panduan untuk developer frontend (React, Vue, Next.js, Svelte, dan sebagainya) yang memakai API ini.
+Panduan untuk developer frontend (React, Vue, Next.js, Svelte, dan sebagainya) yang memakai API ini. Urutan pengerjaan seluruh aplikasi dari awal sampai rilis ada di [36 · Panduan Frontend](36-panduan-frontend.md).
 
 ## Aturan dasar
 
@@ -282,7 +282,6 @@ Pesan khusus di `fields` yang perlu diterjemahkan: `password_too_short`, `passwo
 | `/verify-email` | Link verifikasi email |
 | `/forgot-password` | Link di email "Password telah diganti" |
 | `/reset-password` | Link reset password |
-
 | `/set-password` | Link aktivasi akun staf baru ([21](21-multi-tenant.md)) |
 | `/t/:qrToken` | URL di QR meja: menu pelanggan ([23](23-katalog-menu.md)) |
 
@@ -305,6 +304,7 @@ Selain halaman akun di atas, frontend Qrave terdiri dari beberapa aplikasi. Deta
 - **Uang adalah string** (`"20000"`). Tampilkan dengan format rupiah; kalau perlu menghitung, pakai library desimal, bukan `Number` + float.
 - **Akses ditolak tampil sebagai 404** untuk data milik tenant lain, dan **403** untuk peran yang kurang atau paket yang tidak punya fitur (`plan_feature_unavailable`, `plan_limit_reached`). Tampilkan ajakan upgrade untuk dua kode terakhir.
 - **Pembayaran online:** respons checkout berisi `redirectUrl` dan `snapToken`. Dengan Midtrans, `snapToken` bisa dipakai untuk popup Snap. Dengan DOKU, `snapToken` bernilai `null`, jadi arahkan pelanggan ke `redirectUrl`. Setelah pelanggan kembali, panggil endpoint status pembayaran (backend ikut mengecek ke gateway bila masih pending). Lihat [25](25-pembayaran-gateway.md).
+- **Invoice langganan:** setelah pembayaran langganan lunas, status pembayaran berisi `invoice: { id, number }`. Halaman "Langganan" menampilkan daftar `GET /businesses/:id/subscription/invoices`. Detail invoice (`.../invoices/:invoiceId`) dirender jadi halaman cetak; PDF lewat "Simpan sebagai PDF" di browser, backend tidak membuat PDF. Sembunyikan bagian penerbit bila `issuer` `null`. Lihat [22](22-paket-langganan.md#invoice-langganan).
 - **Menu habis:** produk dan varian punya `soldOut`. Tetap tampilkan, tapi nonaktifkan tombol pesan. Pesanan berisi item habis ditolak `400 invalid_order_items` dengan `fields["items.N.productId" | "items.N.variantId"] = ["sold_out"]`.
 - **Hapus akun:** halaman profil → `POST /auth/otp { purpose: "ACCOUNT_DELETION" }` → isi kode → `POST /auth/me/deletion`. `409 account_has_business` → arahkan ke "tutup usaha" untuk usaha di `fields.businesses`. Setelah 202, sesi sudah habis: arahkan ke halaman login. Login yang mengembalikan `deletionCancelled: true` → tampilkan "penghapusan akun dibatalkan". Lihat [33](33-hapus-akun-data-pribadi.md).
 - **Tutup usaha:** tampilkan `GET /businesses/:id/close-check` dulu; tombol tutup aktif hanya bila `closable: true`. Layar realtime menerima `business:closed`.

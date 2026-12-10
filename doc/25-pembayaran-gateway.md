@@ -312,7 +312,7 @@ Dipanggil oleh webhook dan sinkron. Semua di dalam satu transaction dengan order
 | `PAID` | Nominal gateway ≠ `amount` | Dicatat di log sebagai error, tidak diubah |
 | `PAID` | Order sudah dibayar di tempat lain / bukan `PENDING_PAYMENT` | Payment `CANCELLED` + `refundRequiredAt` (antrean NEEDS_REFUND, lihat bawah) |
 | `PAID` | Normal | Payment `PAID` (+ `paidAt`, `providerReference`, `method`), kredit saldo pending outlet, order `PLACED`, tiket dapur dibuat, audit `payment.online-paid` |
-| `FAILED` / `EXPIRED` | `PENDING` | Payment ikut `FAILED` / `EXPIRED`. Order tetap `PENDING_PAYMENT` (bisa coba lagi atau bayar di kasir) |
+| `FAILED` / `EXPIRED` | `PENDING` | Payment ikut `FAILED` / `EXPIRED`. Order tetap `PENDING_PAYMENT` (bisa coba lagi atau bayar di kasir). Audit `payment.online-closed` |
 | `REFUNDED` | `PAID` | Payment `REFUNDED`, saldo outlet didebit, order `CANCELLED`, tiket dapur dibatalkan, audit `payment.online-refunded` |
 | `REFUNDED` | `CANCELLED` + `refundRequiredAt` + belum `refundedAt` | Antrean NEEDS_REFUND selesai otomatis: `refundedAt` diisi, audit `payment.needs-refund-resolved` |
 | lainnya | | Diabaikan |

@@ -537,6 +537,7 @@ Di-mount **sebelum** `requireCsrfHeader`, jadi tidak butuh header `X-Requested-W
 |---|---|---|---|---|
 | POST | `/webhooks/midtrans` | publik (signature) | Notifikasi pembayaran dari Midtrans (order dan langganan) | [25](25-pembayaran-gateway.md) |
 | POST | `/webhooks/doku` | publik (signature) | Notifikasi pembayaran dari DOKU (order dan langganan) | [25](25-pembayaran-gateway.md) |
+| POST | `/webhooks/fake` | publik | Gateway tiruan khusus load test. Tanpa `LOAD_TEST=true` → 503 | [34](34-load-test.md) |
 
 ### Saldo
 

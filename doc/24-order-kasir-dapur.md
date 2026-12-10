@@ -243,7 +243,7 @@ Error `PATCH .../status`:
 | Ke `COMPLETED` tapi belum ada payment `PAID` | `409 order_unpaid` |
 | Status diubah request lain di antara baca & tulis | `409 conflict` |
 
-Perubahan status memakai optimistic lock: `UPDATE ... WHERE id = ? AND status = <status lama>`. Kalau hasilnya 0 baris, request lain sudah mengubahnya duluan.
+Perubahan status memakai optimistic lock: `UPDATE ... WHERE id = ? AND status = <status lama>`. Kalau hasilnya 0 baris, request lain sudah mengubahnya duluan. Perubahan manual tercatat di audit `order.update-status`.
 
 ### Membatalkan order
 
