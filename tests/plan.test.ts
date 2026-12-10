@@ -62,7 +62,7 @@ describe("POST /admin/businesses/:id/subscription", () => {
 
     const res = await sa
       .post(`/api/v1/admin/businesses/${businessId}/subscription`)
-      .send({ planCode: "basic", interval: "YEARLY" });
+      .send({ mode: "COMPLIMENTARY", planCode: "basic", interval: "YEARLY", reason: "Uji coba mitra" });
     expect(res.status).toBe(201);
     expect(res.body.data.currentPeriodEnd).not.toBeNull();
 
@@ -77,11 +77,11 @@ describe("POST /admin/businesses/:id/subscription", () => {
   it("bukan super admin → 403, paket tidak ada → 404", async () => {
     const { agent: owner, businessId } = await createBusinessAs("owner@test.com");
     const path = `/api/v1/admin/businesses/${businessId}/subscription`;
-    expect((await owner.post(path).send({ planCode: "PRO", interval: "MONTHLY" })).status).toBe(403);
+    expect((await owner.post(path).send({ mode: "COMPLIMENTARY", planCode: "PRO", interval: "MONTHLY", reason: "Uji coba" })).status).toBe(403);
 
     await createUser({ email: "sa@test.com", role: Role.SUPER_ADMIN });
     const { agent: sa } = await loginAs("sa@test.com");
-    expect((await sa.post(path).send({ planCode: "GOLD", interval: "MONTHLY" })).status).toBe(404);
+    expect((await sa.post(path).send({ mode: "COMPLIMENTARY", planCode: "GOLD", interval: "MONTHLY", reason: "Uji coba" })).status).toBe(404);
   });
 });
 

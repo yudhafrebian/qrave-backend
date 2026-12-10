@@ -142,7 +142,7 @@ tests/
 
 ### Cakupan
 
-Saat ini **38 file test, 375 test**. Bagian auth (starter):
+Saat ini **39 file test, 387 test**. Bagian auth (starter):
 
 | File | Yang diuji |
 |---|---|
@@ -161,6 +161,7 @@ Bagian Qrave:
 | `account-deletion.test.ts` | Hapus akun (jadwal 30 hari, sesi mati, batal lewat login, owner masih punya usaha, super admin, OTP), anonimisasi oleh job, tutup usaha (syarat, nama, OTP sekali pakai, akses 404), retensi data pribadi |
 | `business-suspend.test.ts` | Suspend/unsuspend business (403 untuk anggota, 404 untuk orang luar & QR, daftar business saya, owner tidak bisa membuat business baru, audit, email tanpa alasan, paralel), pengingat paket dilewati, realtime dikeluarkan dari room, nonaktifkan user (audit + socket diputus) |
 | `plan.test.ts`, `billing.test.ts`, `subscription-job.test.ts` | Katalog paket, entitlement, checkout langganan via Midtrans (mock), webhook, masa tenggang, pengingat H-7/H-3/H-1, turun ke Free |
+| `invoice.test.ts` | Email sambutan business baru, invoice saat lunas (nomor urut global per bulan, rincian diskon, periode perpanjangan, tanpa nomor untuk checkout kedaluwarsa, notifikasi duplikat), data penerbit dari env, daftar/detail & isolasi tenant, aktivasi manual `PAID` (invoice, referensi ganda 409, harga khusus) dan `COMPLIMENTARY` (alasan wajib, tanpa invoice) |
 | `catalog.test.ts`, `table.test.ts`, `sold-out.test.ts` | Katalog, harga per outlet, menu, meja & QR publik, tanda habis produk & varian, item tidak tersedia, refund tunai |
 | `order.test.ts`, `order.pricing.test.ts`, `payment.test.ts`, `kitchen.test.ts` | Order POS & QR, perhitungan pajak/service, status, pembayaran manual & refund, layar dapur |
 | `online-payment.test.ts`, `doku.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU (signature dihitung ulang dari spesifikasi), antrean perlu refund, helper |

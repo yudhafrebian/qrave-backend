@@ -155,7 +155,7 @@ Webhook tidak mempercayai isi body. Setelah signature valid, status asli diambil
 
 | Status lokal | Status gateway | Efek | Audit |
 |---|---|---|---|
-| `PENDING` | `PAID`, nominal cocok | Payment `PAID` + `paidAt`, subscription diaktifkan | `subscription-payment.paid` |
+| `PENDING` | `PAID`, nominal cocok | Payment `PAID` + `paidAt`, subscription diaktifkan, invoice terbit, email "Pembayaran berhasil" | `subscription-payment.paid` (+ `invoiceNumber`) |
 | `PENDING` | `PAID`, nominal **tidak** cocok | Tidak diaktifkan, `logger.error` (cek manual) | - |
 | `PENDING` | `FAILED` / `EXPIRED` | Payment ikut status itu, subscription `CANCELLED` | `subscription-payment.closed` |
 | `PAID` | `REFUNDED` | Payment `REFUNDED`. **Paket tidak diturunkan otomatis**, `logger.warn` | `subscription-payment.refunded` |
@@ -188,22 +188,101 @@ Postman: folder **17. Langganan via Midtrans (Sandbox)** dan **18. Webhook Midtr
 
 ## Aktivasi manual oleh super admin
 
-`POST /api/v1/admin/businesses/:id/subscription`, hanya `SUPER_ADMIN`. Untuk kasus seperti pembayaran lewat transfer bank.
+`POST /api/v1/admin/businesses/:id/subscription`, hanya `SUPER_ADMIN`. Dipakai bila paket perlu diganti di luar payment gateway. Field `mode` wajib dan menentukan apakah ada uang yang masuk:
+
+**`PAID`**: owner sudah membayar di luar gateway (mis. transfer bank ke rekening Qrave).
 
 ```json
-{ "planCode": "BASIC", "interval": "MONTHLY" }
+{
+  "mode": "PAID",
+  "planCode": "BASIC",
+  "interval": "MONTHLY",
+  "amount": 99000,
+  "method": "BANK_TRANSFER",
+  "paidAt": "2026-12-10T09:30:00+07:00",
+  "reference": "TRF-20261210-001"
+}
 ```
 
-| Aturan | Isi |
-|---|---|
-| Business tidak ada | `404 business_not_found` |
-| Paket/harga tidak ada atau tidak aktif | `404 plan_price_not_found` |
-| Periode | Mulai **sekarang**. `currentPeriodEnd` = sekarang + interval. `planCode = FREE` → `null` (tidak pernah habis) |
-| Subscription lama | `CANCELLED` |
-| Audit | `subscription.activate-manual` |
-| Respons | 201 + subscription baru |
+**`COMPLIMENTARY`**: paket diganti tanpa pembayaran (kompensasi gangguan, uji coba, mitra, menurunkan ke FREE).
 
-Berbeda dengan pembayaran lewat gateway, aktivasi manual **tidak** menyambung periode lama. Postman: folder **15. Super Admin**.
+```json
+{ "mode": "COMPLIMENTARY", "planCode": "PRO", "interval": "MONTHLY", "reason": "Kompensasi gangguan 3 Des" }
+```
+
+| Aturan | `PAID` | `COMPLIMENTARY` |
+|---|---|---|
+| Field tambahan | `amount` (bilangan bulat > 0, boleh beda dari harga paket), `method` (`BANK_TRANSFER` / `CASH` / `OTHER`), `paidAt` (ISO dengan offset, tidak boleh di masa depan), `reference` (opsional) | `reason` (3–500 karakter, wajib) |
+| Paket FREE | `400 plan_price_not_payable` | Boleh (periode tanpa akhir) |
+| Pembayaran | `SubscriptionPayment` `PAID`, `provider = "manual"`, `providerReference = reference`, `method` | Tidak ada |
+| Periode | Sama seperti checkout gateway (`activatePendingSubscription`): paket + interval sama dan belum lewat tenggang → **disambung** dari akhir periode lama | Mulai **sekarang**, tidak disambung |
+| Invoice | Terbit + email "Pembayaran berhasil" ke OWNER | Tidak ada |
+| `reference` sudah pernah dicatat | `409 duplicate_payment_reference` | - |
+| Audit `subscription.activate-manual` | `newValues`: mode, paymentId, amount, method, reference, paidAt, invoiceNumber | `description` = alasan |
+| Respons 201 | subscription + `payment` + `invoice: { id, number }` | subscription + `payment: null`, `invoice: null` |
+
+Error umum kedua mode: `404 business_not_found`, `409 business_closed`, `404 plan_price_not_found`, `400 validation_failed` (mis. `mode` tidak diisi). Postman: folder **15. Super Admin**.
+
+## Invoice langganan
+
+Invoice adalah bukti bayar. Karena itu invoice **hanya** dibuat saat pembayaran lunas, satu untuk setiap `SubscriptionPayment` yang lunas:
+
+| Kejadian | Invoice |
+|---|---|
+| Business baru (paket FREE) | Tidak ada. Owner mendapat email "Selamat datang di {APP_NAME}" (best effort) |
+| Checkout gateway lunas (upgrade, ganti paket, perpanjangan) | Ya, satu per pembayaran |
+| Checkout gagal / kedaluwarsa | Tidak ada, dan tidak memakai nomor |
+| Aktivasi manual `PAID` | Ya |
+| Aktivasi manual `COMPLIMENTARY`, turun ke FREE oleh job | Tidak ada |
+
+Invoice untuk tagihan yang belum dibayar tidak dibuat. Status pembayaran yang masih menunggu cukup dilihat lewat `GET .../subscription/payments/:paymentId`.
+
+### Nomor & isi
+
+- Nomor `INV/2026/12/00001`: urut global (lintas business), direset tiap bulan menurut kalender WIB. Diambil dari tabel `InvoiceCounter` dengan `INSERT ... ON CONFLICT` di transaction yang sama dengan aktivasi, sehingga nomor tidak loncat dan aman untuk pembayaran yang lunas bersamaan.
+- `issueInvoice()` di `src/modules/billing/invoice.service.ts` dipanggil di dalam transaction, setelah paket diaktifkan. Pemanggilan kedua untuk pembayaran yang sama mengembalikan invoice yang sudah ada.
+- Semua isi invoice disalin (snapshot) ke `SubscriptionInvoice`, jadi tidak berubah bila nama business, harga paket, atau env penerbit diganti kemudian:
+  - **Penerbit**: env `INVOICE_ISSUER_NAME`, `INVOICE_ISSUER_ADDRESS`, `INVOICE_ISSUER_TAX_ID` (NPWP). Bila nama kosong, `issuer` = `null` dan bagian itu tidak ditampilkan.
+  - **Ditagihkan ke**: `legalName` business (atau `name`), alamat business, email business (atau email OWNER pertama).
+  - **Item**: paket, interval, dan periode dari subscription yang diaktifkan (untuk perpanjangan, periode yang sudah disambung).
+  - **Harga**: bila nominal dibayar = harga − diskon paket, invoice merinci `subtotal` dan `discountAmount`. Bila berbeda (harga khusus pada aktivasi manual), `subtotal` = nominal dibayar dan diskon 0.
+  - **Pajak**: `taxAmount` selalu 0. PPN belum dihitung (Qrave belum PKP). Kolom disiapkan untuk nanti.
+  - **Pembayaran**: provider (`midtrans` / `doku` / `manual`), metode (manual), referensi (ID transaksi gateway atau referensi transfer), `paidAt`.
+- `status` invoice mengikuti pembayarannya: `PAID`, atau `REFUNDED` bila pembayaran di-refund setelah invoice terbit. Invoice tidak dihapus.
+- Email "Pembayaran berhasil" (nomor, paket, periode, total, tanggal bayar dalam WIB) dikirim ke semua OWNER aktif setelah commit, best effort.
+- PDF tidak dibuat backend. Frontend menampilkan dan mencetak invoice dari data API (mis. "Simpan sebagai PDF" di browser).
+
+### Endpoint
+
+| Endpoint | Akses | Isi |
+|---|---|---|
+| `GET /api/v1/businesses/:businessId/subscription/invoices` | OWNER, ADMIN | Daftar ringkas, terbaru dulu. Query `page`, `pageSize` (maks 100). Respons `data` + `meta` |
+| `GET /api/v1/businesses/:businessId/subscription/invoices/:invoiceId` | OWNER, ADMIN | Detail lengkap. Invoice business lain → 404 |
+| `GET /api/v1/businesses/:businessId/subscription/payments/:paymentId` | OWNER, ADMIN | Status pembayaran, termasuk `invoice: { id, number }` setelah lunas |
+| `GET /api/v1/admin/businesses/:id/invoices` | SUPER_ADMIN | Daftar invoice satu business |
+| `GET /api/v1/admin/invoices/:id` | SUPER_ADMIN | Detail invoice mana pun |
+
+Contoh detail:
+
+```json
+{
+  "id": "…",
+  "number": "INV/2026/12/00001",
+  "status": "PAID",
+  "issuedAt": "2026-12-10T02:31:00.000Z",
+  "issuer": { "name": "PT Contoh", "address": "Jakarta", "taxId": "01.234.567.8-901.000" },
+  "billedTo": { "name": "Kopi Senja", "address": "Jl. Mawar No. 1", "email": "owner@contoh.com" },
+  "item": { "planCode": "BASIC", "planName": "Basic", "interval": "YEARLY", "periodStart": "…", "periodEnd": "…" },
+  "subtotal": "1188000",
+  "discountAmount": "198000",
+  "taxAmount": "0",
+  "total": "990000",
+  "currency": "IDR",
+  "payment": { "id": "…", "provider": "midtrans", "method": null, "reference": "…", "paidAt": "…" }
+}
+```
+
+Invoice adalah catatan pembukuan, jadi disimpan walau akun owner dihapus (data invoice tidak ikut dianonimkan). Postman: folder **15. Super Admin** (Daftar/Detail Invoice Langganan).
 
 ## Siklus langganan (job)
 
@@ -249,11 +328,12 @@ Saat paket turun ke FREE (atau paket lain dengan batas lebih kecil):
 
 | Status | Kode | Kapan |
 |---|---|---|
-| 400 | `plan_price_not_payable` | Checkout paket gratis |
+| 400 | `plan_price_not_payable` | Checkout paket gratis, atau aktivasi manual `PAID` untuk FREE |
 | 403 | `plan_limit_reached` | Melebihi `maxOutlets` / `maxUsers` |
 | 403 | `plan_feature_unavailable` | Fitur tidak ada di paket |
 | 404 | `plan_price_not_found` | `planPriceId` / `planCode` + `interval` tidak ditemukan atau tidak aktif |
 | 404 | `business_not_found` | Aktivasi manual, business tidak ada |
+| 409 | `duplicate_payment_reference` | Aktivasi manual `PAID` dengan `reference` yang sudah pernah dicatat |
 | 502 | `payment_gateway_error` | Gateway gagal membuat transaksi |
 | 503 | `payment_gateway_unavailable` | Gateway belum dikonfigurasi |
 

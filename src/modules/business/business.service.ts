@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError, notFoundError } from "../../lib/errors";
+import { logger } from "../../lib/logger";
 import { notifyBusinessOwners } from "../../lib/notify";
 import { ensureFound } from "../../lib/tenant-guard";
 import { detachBusinessOutlets } from "../../realtime/socket";
@@ -59,7 +61,7 @@ export const createBusiness = async (userId: string, input: CreateBusinessInput,
       "You own a suspended business. Please contact support",
     );
   }
-  return prisma.$transaction(async (tx) => {
+  const business = await prisma.$transaction(async (tx) => {
     const business = await repo.createBusinessWithOwner(
       tx,
       { ...input, slug: makeSlug(input.name) },
@@ -76,6 +78,20 @@ export const createBusiness = async (userId: string, input: CreateBusinessInput,
     });
     return business;
   });
+  await sendWelcomeEmail(business.id, business.name);
+  return business;
+};
+
+// Paket Free tidak dibayar → tidak ada invoice; cukup email sambutan (best effort).
+const sendWelcomeEmail = async (businessId: string, name: string) => {
+  try {
+    await notifyBusinessOwners(businessId, `Selamat datang di ${env.APP_NAME}`, [
+      `Business "${name}" sudah dibuat dengan paket Free. Paket Free tidak berbatas waktu dan tidak ditagih.`,
+      "Upgrade ke paket berbayar kapan saja dari menu Langganan. Setiap pembayaran yang lunas mendapat invoice lewat email.",
+    ]);
+  } catch (err) {
+    logger.warn({ err, businessId }, "business: gagal kirim email sambutan");
+  }
 };
 
 export const listMyBusinesses = async (userId: string) => {

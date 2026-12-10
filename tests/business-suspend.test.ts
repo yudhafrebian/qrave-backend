@@ -137,6 +137,7 @@ describe("suspend business", () => {
 
   it("audit log, email ke owner, detail di panel super admin", async () => {
     const s = await setup();
+    mail.mockClear(); // email sambutan business baru
     await s.suspend();
 
     const log = await prisma.auditLog.findFirstOrThrow({ where: { action: "business.suspend" } });

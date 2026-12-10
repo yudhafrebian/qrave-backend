@@ -72,6 +72,16 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 
 Server menolak menyala bila `STORAGE_DRIVER=s3` tetapi salah satu variabel yang wajib kosong. Saat test, storage selalu `local` lalu di-mock di memori (`tests/setup/mocks.ts`).
 
+### Invoice langganan
+
+| Variabel | Wajib | Default | Keterangan |
+|---|---|---|---|
+| `INVOICE_ISSUER_NAME` | tidak | – | Nama penerbit di invoice (mis. nama PT). Kosong = bagian penerbit tidak ditampilkan |
+| `INVOICE_ISSUER_ADDRESS` | tidak | – | Alamat penerbit |
+| `INVOICE_ISSUER_TAX_ID` | tidak | – | NPWP penerbit |
+
+Ketiganya boleh dibiarkan kosong (`INVOICE_ISSUER_NAME=`). Nilainya disalin ke invoice saat terbit, jadi mengubahnya tidak mengubah invoice lama. Lihat [22 · Invoice langganan](22-paket-langganan.md#invoice-langganan).
+
 ### Saldo, penarikan, dan job
 
 | Variabel | Wajib | Default | Keterangan |

@@ -103,6 +103,7 @@ Setiap email **wajib** punya kedua versi. Versi teks dipakai email client yang t
 | `account-exists` | `loginLink` | Percobaan register dengan email yang sudah terverifikasi |
 | `reset-password` | `name`, `link`, `expiresInMinutes` | Lupa password |
 | `password-changed` | `name`, `forgotPasswordLink` | Notifikasi setelah reset |
+| `notification` | `name`, `title`, `lines` | Email ke OWNER lewat `notifyBusinessOwners` (`src/lib/notify.ts`): sambutan business baru, "Pembayaran berhasil" + invoice langganan, pengingat & masa tenggang paket, suspend business, dll. |
 
 Variabel global yang tersedia di semua template: `appName` (dari `APP_NAME`) dan `year` (tahun berjalan).
 

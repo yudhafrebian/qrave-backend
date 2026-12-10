@@ -12,6 +12,7 @@ import { money } from "../../lib/money";
 import { ensureFound } from "../../lib/tenant-guard";
 import { activatePendingSubscription } from "../plan/plan.service";
 import * as repo from "./billing.repository";
+import { issueInvoice, sendInvoiceEmail } from "./invoice.service";
 
 // Checkout & halaman Snap berlaku 15 menit.
 export const CHECKOUT_EXPIRY_MINUTES = 15;
@@ -121,7 +122,14 @@ export type GatewayResult = {
   transactionId: string | null;
 };
 
-export const applyGatewayResult = (paymentId: string, gw: GatewayResult) =>
+export const applyGatewayResult = async (paymentId: string, gw: GatewayResult) => {
+  const invoice = await applyInTransaction(paymentId, gw);
+  // Email setelah commit; gagal kirim tidak membatalkan pembayaran.
+  if (invoice) await sendInvoiceEmail(invoice);
+};
+
+// Mengembalikan invoice bila pembayaran baru saja lunas.
+const applyInTransaction = (paymentId: string, gw: GatewayResult) =>
   prisma.$transaction(async (tx) => {
     await repo.lockPayment(tx, paymentId);
     const payment = await repo.findPaymentById(tx, paymentId);
@@ -168,12 +176,15 @@ export const applyGatewayResult = (paymentId: string, gw: GatewayResult) =>
           { paymentId },
           "billing: dibayar tapi subscription bukan PENDING",
         );
+      // Uang sudah diterima → invoice tetap terbit walau aktivasi perlu dicek manual.
+      const invoice = await issueInvoice(tx, payment.id, now);
       await audit("subscription-payment.paid", {
         status: "PAID",
         subscriptionId: payment.subscription.id,
         currentPeriodEnd: subscription?.currentPeriodEnd ?? null,
+        invoiceNumber: invoice.number,
       });
-      return;
+      return invoice;
     }
 
     // PENDING → gagal / kedaluwarsa: tutup checkout.

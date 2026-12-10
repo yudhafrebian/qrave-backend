@@ -62,3 +62,9 @@ export const setUserActive = async (
   }
   return user;
 };
+
+export const findManualPaymentByReference = (reference: string) =>
+  prisma.subscriptionPayment.findFirst({
+    where: { provider: "manual", providerReference: reference },
+    select: { id: true },
+  });

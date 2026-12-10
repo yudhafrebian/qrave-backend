@@ -525,7 +525,9 @@ Semua butuh fitur `kds` (paket FREE tidak punya).
 |---|---|---|---|---|
 | GET | `/plans` | publik | Daftar paket & harga (halaman harga) | [22](22-paket-langganan.md) |
 | POST | `/businesses/:businessId/subscription/checkout` | OWNER | Mulai bayar paket lewat gateway | [22](22-paket-langganan.md) |
-| GET | `/businesses/:businessId/subscription/payments/:paymentId` | OWNER/ADMIN | Status pembayaran langganan | [22](22-paket-langganan.md) |
+| GET | `/businesses/:businessId/subscription/payments/:paymentId` | OWNER/ADMIN | Status pembayaran langganan (+ `invoice` setelah lunas) | [22](22-paket-langganan.md) |
+| GET | `/businesses/:businessId/subscription/invoices` | OWNER/ADMIN | Daftar invoice langganan (`page`, `pageSize`) | [22](22-paket-langganan.md#invoice-langganan) |
+| GET | `/businesses/:businessId/subscription/invoices/:invoiceId` | OWNER/ADMIN | Detail invoice | [22](22-paket-langganan.md#invoice-langganan) |
 
 ### Webhook
 
@@ -586,7 +588,9 @@ Semua: SUPER_ADMIN (`/admin` memasang `requireAuth` + `requireRole(SUPER_ADMIN)`
 | GET | `/admin/businesses/:id` | SUPER_ADMIN | Detail business beserta paket yang berlaku | [28](28-panel-super-admin.md) |
 | POST | `/admin/businesses/:id/suspend` | SUPER_ADMIN | Suspend business (alasan wajib) | [28](28-panel-super-admin.md#suspend-business) |
 | POST | `/admin/businesses/:id/unsuspend` | SUPER_ADMIN | Aktifkan kembali business yang disuspend | [28](28-panel-super-admin.md#suspend-business) |
-| POST | `/admin/businesses/:id/subscription` | SUPER_ADMIN | Aktifkan paket business secara manual | [22](22-paket-langganan.md) |
+| POST | `/admin/businesses/:id/subscription` | SUPER_ADMIN | Aktifkan paket manual: `mode` `PAID` (catat pembayaran, invoice terbit) atau `COMPLIMENTARY` (alasan wajib) | [22](22-paket-langganan.md#aktivasi-manual-oleh-super-admin) |
+| GET | `/admin/businesses/:id/invoices` | SUPER_ADMIN | Daftar invoice langganan satu business | [22](22-paket-langganan.md#invoice-langganan) |
+| GET | `/admin/invoices/:id` | SUPER_ADMIN | Detail invoice langganan | [22](22-paket-langganan.md#invoice-langganan) |
 | GET | `/admin/payments/needs-refund` | SUPER_ADMIN | Antrean pembayaran online yang perlu dikembalikan | [28](28-panel-super-admin.md) |
 | POST | `/admin/payments/:id/mark-refunded` | SUPER_ADMIN | Tandai pembayaran sudah dikembalikan | [28](28-panel-super-admin.md) |
 | GET | `/admin/audit-logs` | SUPER_ADMIN | Penampil audit log | [28](28-panel-super-admin.md) |

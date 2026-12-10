@@ -53,6 +53,8 @@ const paymentSelect = {
   paidAt: true,
   expiresAt: true,
   createdAt: true,
+  // Terisi setelah lunas.
+  invoice: { select: { id: true, number: true } },
   subscription: {
     select: {
       id: true,

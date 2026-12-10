@@ -23,6 +23,7 @@ const setup = async (end: Date, code = "BASIC") => {
   await createUser({ email: "owner@test.com" });
   const { agent: owner } = await loginAs("owner@test.com");
   const businessId = (await owner.post("/api/v1/businesses").send({ name: "Kopi Senja" })).body.data.id as string;
+  mail.mockClear(); // email sambutan business baru tidak dihitung
   const price = await priceOf(code);
   const sub = await prisma.$transaction((tx) =>
     startSubscription(tx, { businessId, planPriceId: price.id, periodEnd: end }),
@@ -73,6 +74,7 @@ describe("pengingat perpanjangan", () => {
     await createUser({ email: "owner@test.com" });
     const { agent: owner } = await loginAs("owner@test.com");
     await owner.post("/api/v1/businesses").send({ name: "Kopi Senja" });
+    mail.mockClear();
     expect(await runSubscriptionJobs(new Date(Date.now() + 400 * DAY))).toEqual({ expired: 0, pastDue: 0, reminded: 0 });
     expect(mail).not.toHaveBeenCalled();
   });

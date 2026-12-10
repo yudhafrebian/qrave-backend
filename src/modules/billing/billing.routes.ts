@@ -27,3 +27,15 @@ businessBillingRouter.get(
   requireBusinessRole("OWNER", "ADMIN"),
   controller.PaymentDetail,
 );
+businessBillingRouter.get(
+  "/:businessId/subscription/invoices",
+  ...ctx,
+  requireBusinessRole("OWNER", "ADMIN"),
+  controller.ListInvoices,
+);
+businessBillingRouter.get(
+  "/:businessId/subscription/invoices/:invoiceId",
+  ...ctx,
+  requireBusinessRole("OWNER", "ADMIN"),
+  controller.InvoiceDetail,
+);

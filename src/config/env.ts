@@ -3,6 +3,13 @@ import z = require("zod");
 
 dotenv.config({ quiet: true });
 
+// "" (baris env kosong) dianggap tidak diisi.
+const optionalText = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().trim().max(max).optional(),
+  );
+
 const schema = z.object({
   NODE_ENV: z
     .enum(["development", "production", "test"])
@@ -94,6 +101,10 @@ const schema = z.object({
   S3_BUCKET: z.string().min(1).optional(),
   S3_ACCESS_KEY_ID: z.string().min(1).optional(),
   S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  // Penerbit invoice langganan (opsional). Kosong = bagian itu tidak ditampilkan.
+  INVOICE_ISSUER_NAME: optionalText(200),
+  INVOICE_ISSUER_ADDRESS: optionalText(500),
+  INVOICE_ISSUER_TAX_ID: optionalText(50),
   // Mode load test (lokal / staging): payment gateway & email tiruan, rate limit mati.
   // Ditolak saat NODE_ENV=production. Lihat loadtest/README.md.
   LOAD_TEST: z

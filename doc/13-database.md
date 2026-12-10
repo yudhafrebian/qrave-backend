@@ -101,7 +101,8 @@ User ─┬─ * BusinessMember * ── 1 Business ─┬─ * Outlet ─┬─
       │                                    ├─ * Category ── * Product ─┬─ * ProductVariant
       │                                    │                           └─ * ProductModifierGroup * ── ModifierGroup
       │                                    ├─ * ModifierGroup ── * ModifierOption
-      │                                    └─ * Subscription ── * SubscriptionPayment
+      │                                    ├─ * Subscription ── * SubscriptionPayment ── 0..1 SubscriptionInvoice
+      │                                    └─ * SubscriptionInvoice
       │                                                  └── Plan ── * PlanPrice
       └─ * OneTimeCode
 ```
@@ -171,7 +172,9 @@ Order dari QR dibuat `PENDING_PAYMENT` (wajib bayar dulu). Order dari POS langsu
 | `Plan` | Paket (FREE, BASIC, PRO) | `code` unique, `maxOutlets`/`maxUsers` (null = tanpa batas), `features` (JSON flag fitur) |
 | `PlanPrice` | Harga paket per interval | unique `[planId, interval]` (`MONTHLY`/`YEARLY`), `amount`, `discountAmount` |
 | `Subscription` | Langganan business | `status` (`PENDING`/`ACTIVE`/`PAST_DUE`/`EXPIRED`/`CANCELLED`), snapshot `amount`, `currentPeriodStart`/`currentPeriodEnd`, `lastReminderDays` (pengingat 7/3/1 hari terakhir yang terkirim) |
-| `SubscriptionPayment` | Pembayaran langganan lewat gateway | `status`, `provider` + `providerReference` (unique, idempotensi webhook), `paidAt`, `expiresAt` |
+| `SubscriptionPayment` | Pembayaran langganan (gateway, atau `manual` oleh super admin) | `status`, `provider` + `providerReference` (unique: idempotensi webhook, referensi transfer manual), `method` (manual), `paidAt`, `expiresAt` |
+| `SubscriptionInvoice` | Invoice per pembayaran lunas, append-only | `number` unique (`INV/YYYY/MM/NNNNN`), `paymentId` unique, snapshot penerbit / ditagihkan ke / paket & periode / harga (`subtotal`, `discountAmount`, `taxAmount` = 0, `total`) / pembayaran. Lihat [22 · Invoice](22-paket-langganan.md#invoice-langganan) |
+| `InvoiceCounter` | Nomor urut invoice per bulan (WIB) | `period` (`"2026-12"`) primary key, `lastValue` |
 
 Isi `Plan` dan `PlanPrice` berasal dari `PLAN_DEFINITIONS` di `src/modules/plan/plan.constants.ts`, ditulis oleh seed.
 
@@ -326,6 +329,7 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261208044636_business_suspend` | Kolom `suspendedAt` dan `suspendReason` di `Business` |
 | `20261208062044_account_deletion` | `deletionRequestedAt`/`deletionScheduledAt`/`deletedAt` (+ index) di `User`, `closedAt` di `Business` + CHECK `Business_closed_inactive_check`, `OtpPurpose` `ACCOUNT_DELETION` & `BUSINESS_CLOSE` |
 | `20261208100000_order_outlet_created_index` | Index `Order(outletId, createdAt)` untuk daftar order kasir tanpa filter status (temuan [load test](34-load-test.md)) |
+| `20261210084721_subscription_invoice` | Tabel `SubscriptionInvoice` dan `InvoiceCounter`, kolom `method` di `SubscriptionPayment` |
 | `20261209120000_product_image_key` | `Product.imageUrl` (URL bebas) diganti `imageKey` (key file foto di storage). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
 
 ### Jangan lupa `prisma generate`

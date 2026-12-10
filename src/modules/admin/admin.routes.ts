@@ -61,6 +61,8 @@ router.post(
   validateBody(activateSubscriptionSchema),
   controller.ActivateSubscription,
 );
+router.get("/businesses/:id/invoices", controller.ListBusinessInvoices);
+router.get("/invoices/:id", controller.InvoiceDetail);
 router.post("/balances/settle", RunSettlement);
 router.post("/subscriptions/run-jobs", RunSubscriptionJobs);
 

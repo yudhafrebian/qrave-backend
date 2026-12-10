@@ -3880,11 +3880,11 @@
           ]
         },
         {
-          "name": "Aktifkan Paket BASIC",
+          "name": "Aktifkan Paket - Gratis Tanpa Alasan (400)",
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/api/v1/admin/businesses/{{businessId}}/subscription",
-            "description": "Aktivasi manual (mis. setelah transfer). FREE otomatis di-CANCELLED.",
+            "description": "mode COMPLIMENTARY wajib menyertakan reason (tercatat di audit log).",
             "header": [
               {
                 "key": "Content-Type",
@@ -3893,7 +3893,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"planCode\": \"BASIC\",\n  \"interval\": \"MONTHLY\"\n}",
+              "raw": "{\n  \"mode\": \"COMPLIMENTARY\",\n  \"planCode\": \"BASIC\",\n  \"interval\": \"MONTHLY\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3907,7 +3907,64 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error validation_failed', () => pm.expect(pm.response.json().error.code).to.eql('validation_failed'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aktifkan Paket BASIC (sudah transfer)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/admin/businesses/{{businessId}}/subscription",
+            "description": "Aktivasi manual setelah owner membayar di luar gateway. Pembayaran dicatat (provider manual), invoice terbit, email 'Pembayaran berhasil' ke OWNER. FREE otomatis di-CANCELLED. Tanpa pembayaran: mode COMPLIMENTARY + reason (tanpa invoice).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"PAID\",\n  \"planCode\": \"BASIC\",\n  \"interval\": \"MONTHLY\",\n  \"amount\": 99000,\n  \"method\": \"BANK_TRANSFER\",\n  \"paidAt\": \"2026-12-01T10:00:00+07:00\",\n  \"reference\": \"TRF-{{$timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('invoiceId', pm.response.json().data.invoice.id);",
+                  "pm.test('invoice terbit', () => pm.expect(pm.response.json().data.invoice.number.startsWith('INV/')).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail Invoice (Super Admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/admin/invoices/{{invoiceId}}",
+            "description": "Super admin bisa membuka invoice business mana pun. Daftar per business: GET /admin/businesses/:id/invoices."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('provider manual', () => pm.expect(pm.response.json().data.payment.provider).to.eql('manual'));"
                 ]
               }
             }
@@ -3981,6 +4038,48 @@
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
                   "pm.test('paket BASIC', () => pm.expect(pm.response.json().data.entitlement.plan.code).to.eql('BASIC'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Daftar Invoice Langganan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/subscription/invoices",
+            "description": "OWNER/ADMIN. Satu invoice per pembayaran lunas (gateway atau manual), terbaru dulu. Query: page, pageSize."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('invoice tadi ada', () => pm.expect(pm.response.json().data.map((i) => i.id)).to.include(pm.collectionVariables.get('invoiceId')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Detail Invoice Langganan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/subscription/invoices/{{invoiceId}}",
+            "description": "Data lengkap untuk ditampilkan / dicetak frontend: penerbit (null bila env INVOICE_ISSUER_* kosong), ditagihkan ke, paket & periode, rincian harga, pembayaran."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const i = pm.response.json().data;",
+                  "pm.test('lunas', () => pm.expect(i.status).to.eql('PAID'));",
+                  "pm.test('total 99000', () => pm.expect(i.total).to.eql('99000'));"
                 ]
               }
             }
@@ -5856,7 +5955,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"planCode\": \"FREE\",\n  \"interval\": \"MONTHLY\"\n}",
+              "raw": "{\n  \"mode\": \"COMPLIMENTARY\",\n  \"planCode\": \"FREE\",\n  \"interval\": \"MONTHLY\",\n  \"reason\": \"Uji fitur paket FREE\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7054,7 +7153,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"planCode\": \"PRO\",\n  \"interval\": \"MONTHLY\"\n}",
+              "raw": "{\n  \"mode\": \"COMPLIMENTARY\",\n  \"planCode\": \"PRO\",\n  \"interval\": \"MONTHLY\",\n  \"reason\": \"Uji laporan lanjutan\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

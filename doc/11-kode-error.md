@@ -94,7 +94,7 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 | 403 | `plan_feature_unavailable` | Paket business tidak punya fitur ini | `requireFeature` (`kds`, `advancedReports`), dan pembayaran online publik tanpa fitur `onlinePayment`. `fields.feature` berisi nama fitur |
 | 403 | `plan_limit_reached` | Kuota paket habis | Tambah outlet (`fields.outlets: ["max_N"]`) atau tambah user baru ke business (`fields.users: ["max_N"]`) melebihi batas paket |
 | 404 | `plan_price_not_found` | Harga paket tidak ada atau tidak aktif | Checkout langganan, aktivasi manual oleh super admin |
-| 400 | `plan_price_not_payable` | Harga paket gratis, tidak perlu dibayar | Checkout paket dengan total 0 (`fields.planPriceId: ["free_plan"]`) |
+| 400 | `plan_price_not_payable` | Harga paket gratis, tidak perlu dibayar | Checkout paket dengan total 0 (`fields.planPriceId: ["free_plan"]`), atau aktivasi manual `mode: PAID` untuk paket FREE (`fields.planCode`) |
 | 404 | `business_not_found` | Business tidak ditemukan | Super admin: detail business, aktivasi langganan manual, suspend/unsuspend |
 | 409 | `business_already_suspended` | Business sudah disuspend | Super admin: suspend business yang sudah disuspend |
 | 409 | `business_not_suspended` | Business tidak sedang disuspend | Super admin: unsuspend business yang aktif |
@@ -110,6 +110,7 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 | 403 | `cannot_remove_owner` | OWNER business tidak bisa dihapus | Hapus anggota business ber-role OWNER |
 | 403 | `business_suspended` | Business disuspend super admin | Anggota business/outlet memanggil endpoint `/businesses/:id/...` atau `/outlets/:id/...`. Orang luar tetap 404. Realtime: ack `error: "business_suspended"` |
 | 409 | `business_not_closable` | Business belum bisa ditutup | `POST /businesses/:id/close` saat saldo outlet belum 0, ada penarikan berjalan, shift terbuka, atau pembayaran online menunggu. `fields` berisi penghalangnya |
+| 409 | `duplicate_payment_reference` | Referensi pembayaran sudah pernah dicatat | Super admin: aktivasi manual `PAID` dengan `reference` yang sama (`fields.reference: ["already_exists"]`) |
 | 409 | `business_closed` | Business sudah ditutup owner | Super admin: suspend/unsuspend atau aktivasi paket manual pada business yang ditutup |
 | 403 | `owner_business_suspended` | Pemilik business yang disuspend tidak bisa membuat business baru | `POST /businesses` oleh OWNER business yang disuspend |
 | 409 | `account_already_active` | Staf sudah membuat password | Kirim ulang link "buat password" untuk staf yang akunnya sudah aktif |

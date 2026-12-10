@@ -516,10 +516,33 @@ const folders = (req) => {
       description: "Butuh akun SUPER_ADMIN (dari npm run db:seed). Paket BASIC dibutuhkan folder 16 (fitur dapur).",
       item: [
         login("Login Super Admin", "superAdminEmail", "superAdminPassword"),
-        r("Aktifkan Paket BASIC", "POST", "/api/v1/admin/businesses/{{businessId}}/subscription", {
-          body: { planCode: "BASIC", interval: "MONTHLY" },
+        r("Aktifkan Paket - Gratis Tanpa Alasan (400)", "POST", "/api/v1/admin/businesses/{{businessId}}/subscription", {
+          body: { mode: "COMPLIMENTARY", planCode: "BASIC", interval: "MONTHLY" },
+          code: 400,
+          description: "mode COMPLIMENTARY wajib menyertakan reason (tercatat di audit log).",
+          test: [errCode("validation_failed")],
+        }),
+        r("Aktifkan Paket BASIC (sudah transfer)", "POST", "/api/v1/admin/businesses/{{businessId}}/subscription", {
+          body: {
+            mode: "PAID",
+            planCode: "BASIC",
+            interval: "MONTHLY",
+            amount: 99000,
+            method: "BANK_TRANSFER",
+            paidAt: "2026-12-01T10:00:00+07:00",
+            reference: "TRF-{{$timestamp}}",
+          },
           code: 201,
-          description: "Aktivasi manual (mis. setelah transfer). FREE otomatis di-CANCELLED.",
+          description:
+            "Aktivasi manual setelah owner membayar di luar gateway. Pembayaran dicatat (provider manual), invoice terbit, email 'Pembayaran berhasil' ke OWNER. FREE otomatis di-CANCELLED. Tanpa pembayaran: mode COMPLIMENTARY + reason (tanpa invoice).",
+          test: [
+            save("invoiceId", "data.invoice.id"),
+            "pm.test('invoice terbit', () => pm.expect(pm.response.json().data.invoice.number.startsWith('INV/')).to.eql(true));",
+          ],
+        }),
+        r("Detail Invoice (Super Admin)", "GET", "/api/v1/admin/invoices/{{invoiceId}}", {
+          description: "Super admin bisa membuka invoice business mana pun. Daftar per business: GET /admin/businesses/:id/invoices.",
+          test: ["pm.test('provider manual', () => pm.expect(pm.response.json().data.payment.provider).to.eql('manual'));"],
         }),
         r("Jalankan Job Langganan", "POST", "/api/v1/admin/subscriptions/run-jobs", {
           description:
@@ -532,6 +555,18 @@ const folders = (req) => {
         login("Login Owner Lagi", "ownerEmail", "ownerPassword"),
         r("Cek Paket Business", "GET", B, {
           test: ["pm.test('paket BASIC', () => pm.expect(pm.response.json().data.entitlement.plan.code).to.eql('BASIC'));"],
+        }),
+        r("Daftar Invoice Langganan", "GET", `${B}/subscription/invoices`, {
+          description: "OWNER/ADMIN. Satu invoice per pembayaran lunas (gateway atau manual), terbaru dulu. Query: page, pageSize.",
+          test: ["pm.test('invoice tadi ada', () => pm.expect(pm.response.json().data.map((i) => i.id)).to.include(pm.collectionVariables.get('invoiceId')));"],
+        }),
+        r("Detail Invoice Langganan", "GET", `${B}/subscription/invoices/{{invoiceId}}`, {
+          description: "Data lengkap untuk ditampilkan / dicetak frontend: penerbit (null bila env INVOICE_ISSUER_* kosong), ditagihkan ke, paket & periode, rincian harga, pembayaran.",
+          test: [
+            "const i = pm.response.json().data;",
+            "pm.test('lunas', () => pm.expect(i.status).to.eql('PAID'));",
+            "pm.test('total 99000', () => pm.expect(i.total).to.eql('99000'));",
+          ],
         }),
       ],
     },
@@ -925,7 +960,7 @@ const folders = (req) => {
         // C. Paket FREE
         login("C1. Login Super Admin", "superAdminEmail", "superAdminPassword"),
         r("C2. Turunkan Paket ke FREE", "POST", "/api/v1/admin/businesses/{{businessId}}/subscription", {
-          body: { planCode: "FREE", interval: "MONTHLY" },
+          body: { mode: "COMPLIMENTARY", planCode: "FREE", interval: "MONTHLY", reason: "Uji fitur paket FREE" },
           code: 201,
           description: "Hanya untuk uji. Jalankan ulang folder 15/17 untuk kembali ke paket berbayar.",
         }),
@@ -1158,7 +1193,7 @@ const folders = (req) => {
         }),
         login("6. Login Super Admin", "superAdminEmail", "superAdminPassword"),
         r("7. Aktifkan Paket PRO (laporan lanjutan)", "POST", "/api/v1/admin/businesses/{{businessId}}/subscription", {
-          body: { planCode: "PRO", interval: "MONTHLY" },
+          body: { mode: "COMPLIMENTARY", planCode: "PRO", interval: "MONTHLY", reason: "Uji laporan lanjutan" },
           code: 201,
           description: "Laporan lanjutan (jam ramai, kategori, CSV, antar outlet) hanya untuk fitur advancedReports (Pro).",
         }),

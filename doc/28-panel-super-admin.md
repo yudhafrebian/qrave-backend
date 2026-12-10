@@ -21,6 +21,8 @@ Akun super admin dibuat lewat `npm run db:seed`. Lihat [08 · Otorisasi & Admin]
 | POST | `/admin/businesses/:id/suspend` | Suspend business |
 | POST | `/admin/businesses/:id/unsuspend` | Aktifkan kembali business |
 | POST | `/admin/businesses/:id/subscription` | Aktivasi paket manual |
+| GET | `/admin/businesses/:id/invoices` | Invoice langganan satu business |
+| GET | `/admin/invoices/:id` | Detail invoice langganan |
 | GET | `/admin/payments/needs-refund` | Antrean pembayaran yang perlu dikembalikan |
 | POST | `/admin/payments/:id/mark-refunded` | Tandai sudah dikembalikan |
 | GET | `/admin/audit-logs` | Audit log |
@@ -171,20 +173,21 @@ Baris business dikunci (`FOR UPDATE`) selama perubahan, jadi suspend paralel han
 `POST /admin/businesses/:id/subscription`
 
 ```json
-{ "planCode": "BASIC", "interval": "MONTHLY" }
+{ "mode": "PAID", "planCode": "BASIC", "interval": "MONTHLY", "amount": 99000, "method": "BANK_TRANSFER", "paidAt": "2026-12-10T09:30:00+07:00", "reference": "TRF-001" }
 ```
 
 | Aturan | Detail |
 |---|---|
+| `mode` | Wajib. `PAID` = owner sudah membayar di luar gateway (pembayaran dicatat, invoice terbit, email ke owner). `COMPLIMENTARY` = tanpa pembayaran, `reason` wajib, tanpa invoice |
 | `planCode` | Di-trim dan diubah ke huruf besar |
 | `interval` | `MONTHLY` atau `YEARLY` |
 | Business tidak ada | `404 business_not_found` |
 | Paket/harga tidak aktif atau tidak ada | `404 plan_price_not_found` |
-| Paket `FREE` | Tanpa akhir periode (`periodEnd` null) |
-| Paket lain | Periode berakhir satu interval dari sekarang |
-| Berhasil | `201`, data langganan baru. Audit `subscription.activate-manual` |
+| `PAID` untuk paket `FREE` | `400 plan_price_not_payable` |
+| `reference` sudah pernah dicatat | `409 duplicate_payment_reference` |
+| Berhasil | `201`, data langganan baru + `payment` + `invoice` (null untuk `COMPLIMENTARY`). Audit `subscription.activate-manual` |
 
-Dipakai misalnya setelah business membayar lewat transfer bank. Cara langganan digantikan dijelaskan di [22 · Paket & Langganan](22-paket-langganan.md).
+Aturan lengkap (periode disambung untuk `PAID`, isi invoice) di [22 · Paket & Langganan](22-paket-langganan.md#aktivasi-manual-oleh-super-admin).
 
 ## Antrean "perlu refund"
 
