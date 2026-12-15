@@ -272,7 +272,7 @@ Halaman tanpa login, dibuka dari HP pelanggan. Utamakan cepat dan ringan (mobile
    Simpan orderId di localStorage per qrToken
 4. Pilihan bayar:
    a. "Bayar di kasir"  → tampilkan nomor order, minta pelanggan ke kasir
-   b. "Bayar online"    → POST .../orders/:orderId/pay (hanya bila features.onlinePayment)
+   b. "Bayar online"    → POST .../orders/:orderId/pay (hanya bila onlinePayment: true di langkah 1)
         snapToken ada   → popup Midtrans Snap
         snapToken null  → redirect ke redirectUrl (DOKU)
 5. Setelah popup ditutup / kembali dari halaman bayar:

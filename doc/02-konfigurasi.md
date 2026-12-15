@@ -48,12 +48,17 @@ File `.env` dimuat dengan `dotenv` (mode `quiet`). Variabel yang sudah ada di en
 
 | Variabel | Wajib | Default | Keterangan |
 |---|---|---|---|
-| `PAYMENT_GATEWAY` | tidak | `midtrans` | Gateway untuk **checkout baru**: `midtrans` atau `doku`. Transaksi yang sudah ada tetap memakai gateway yang tercatat di kolom `provider`-nya. Lihat [25-pembayaran-gateway.md](25-pembayaran-gateway.md) |
+| `PAYMENT_GATEWAY` | tidak | `midtrans` | Gateway untuk **checkout baru**: `midtrans`, `doku`, atau `piti`. Transaksi yang sudah ada tetap memakai gateway yang tercatat di kolom `provider`-nya. Lihat [25-pembayaran-gateway.md](25-pembayaran-gateway.md) |
+| `PAYMENT_GATEWAY_SUBSCRIPTION` | tidak | ikut `PAYMENT_GATEWAY` | Gateway khusus checkout **langganan** (owner membayar Qrave): `midtrans`, `doku`, `piti` |
+| `PAYMENT_GATEWAY_ORDER` | tidak | ikut `PAYMENT_GATEWAY` | Gateway khusus bayar online **order QR** (pelanggan membayar makanan): `midtrans`, `doku`, `piti`, atau `none` (dimatikan, pelanggan bayar di kasir). Lihat [25 · Memilih gateway](25-pembayaran-gateway.md#memilih-gateway) |
 | `MIDTRANS_SERVER_KEY` | tidak | | Server key Midtrans. Tanpa nilai ini, gateway Midtrans dianggap belum dikonfigurasi (`503 payment_gateway_unavailable`). **Rahasia**: jangan di-commit |
 | `MIDTRANS_IS_PRODUCTION` | tidak | `false` | `true` = API production Midtrans, `false` = sandbox |
 | `DOKU_CLIENT_ID` | tidak | | Client ID DOKU (Back Office → API Keys), formatnya seperti `BRN-xxxx-xxxxxxxxxxxxx` |
 | `DOKU_SECRET_KEY` | tidak | | Secret Key DOKU untuk signature HMAC (formatnya `SK-...`). **Rahasia** |
 | `DOKU_IS_PRODUCTION` | tidak | `false` | `true` = `api.doku.com`, `false` = `api-sandbox.doku.com` |
+| `PITI_SECRET_KEY` | tidak | | Secret key Piti (`lbp_test_…` atau `lbp_live_…`; mode ditentukan key). **Rahasia** |
+| `PITI_WEBHOOK_SECRET` | tidak | | Secret webhook Piti (`whsec_…`). Kosong = webhook Piti ditolak 503. **Rahasia** |
+| `PITI_RETURN_URL` | tidak | | URL https halaman frontend setelah pembeli membayar. Kosong = URL bawaan di dashboard Piti |
 | `REDIS_URL` | tidak | – | `redis://…` atau `rediss://…`. Hanya untuk menjalankan **lebih dari satu instance** di belakang load balancer: rate limit, realtime, dan kunci job dibagi lewat Redis. Kosong = semua di memori proses. Lihat [16 · Banyak instance](16-deployment.md#banyak-instance-load-balancer) |
 | `RUN_JOBS` | tidak | `true` | `false` = instance ini tidak menjalankan job terjadwal. Lihat [30](30-job-terjadwal.md) |
 | `LOAD_TEST` | tidak | `false` | **Hanya untuk load test** (lokal/staging): payment gateway tiruan, email tidak dikirim, rate limit mati, dan log pemantau tiap 5 detik. Server menolak menyala bila `true` bersamaan dengan `NODE_ENV=production`. Lihat [34 · Load test](34-load-test.md) |

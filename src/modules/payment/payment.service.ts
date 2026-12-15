@@ -467,7 +467,8 @@ export const startOnlinePayment = async (
       "Online payment is not available, please pay at the cashier",
     );
   }
-  const gateway = getActiveGateway(); // 503 bila belum dikonfigurasi
+  // 503 bila belum dikonfigurasi atau dimatikan (PAYMENT_GATEWAY_ORDER=none).
+  const gateway = getActiveGateway("order");
 
   const now = new Date();
   const prepared = await prisma.$transaction(async (tx) => {

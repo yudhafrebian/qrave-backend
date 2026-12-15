@@ -17,7 +17,7 @@ export const handleNotification = async (
   req: WebhookRequest,
 ) => {
   const gateway = getGateway(gatewayName);
-  const reference = gateway.parseNotification(req); // 400 / 401
+  const reference = await gateway.parseNotification(req); // 400 / 401
 
   const target = parseGatewayReference(reference);
   if (!target || !uuidSchema.safeParse(target.id).success) {

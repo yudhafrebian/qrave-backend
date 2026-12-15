@@ -53,5 +53,6 @@ export interface PaymentGateway {
   // Validasi body + verifikasi signature webhook → reference transaksinya.
   // Body tidak valid → 400, signature salah → 401.
   // Status TIDAK diambil dari body: service memanggil getStatus().
-  parseNotification(req: WebhookRequest): string;
+  // Boleh async bila reference harus diambil dari gateway (mis. event refund Piti).
+  parseNotification(req: WebhookRequest): string | Promise<string>;
 }

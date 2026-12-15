@@ -142,7 +142,7 @@ tests/
 
 ### Cakupan
 
-Saat ini **39 file test, 387 test**. Bagian auth (starter):
+Saat ini **40 file test, 398 test**. Bagian auth (starter):
 
 | File | Yang diuji |
 |---|---|
@@ -164,7 +164,7 @@ Bagian Qrave:
 | `invoice.test.ts` | Email sambutan business baru, invoice saat lunas (nomor urut global per bulan, rincian diskon, periode perpanjangan, tanpa nomor untuk checkout kedaluwarsa, notifikasi duplikat), data penerbit dari env, daftar/detail & isolasi tenant, aktivasi manual `PAID` (invoice, referensi ganda 409, harga khusus) dan `COMPLIMENTARY` (alasan wajib, tanpa invoice) |
 | `catalog.test.ts`, `table.test.ts`, `sold-out.test.ts` | Katalog, harga per outlet, menu, meja & QR publik, tanda habis produk & varian, item tidak tersedia, refund tunai |
 | `order.test.ts`, `order.pricing.test.ts`, `payment.test.ts`, `kitchen.test.ts` | Order POS & QR, perhitungan pajak/service, status, pembayaran manual & refund, layar dapur |
-| `online-payment.test.ts`, `doku.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU (signature dihitung ulang dari spesifikasi), antrean perlu refund, helper |
+| `online-payment.test.ts`, `doku.test.ts`, `piti.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU dan Piti (signature dihitung ulang dari spesifikasi; Piti: checkout + Idempotency-Key, webhook payment/refund, polling, langganan + invoice), antrean perlu refund, helper |
 | `scaling.test.ts` | Kunci job antar instance (`withLock`, dengan Redis tiruan) dan health check dengan/tanpa Redis |
 | `idempotency.test.ts` | `Idempotency-Key`: kirim ulang order POS/QR, pembayaran, refund tunai; request paralel; key dipakai ulang dengan isi beda; request gagal tidak disimpan; pembersihan 7 hari |
 | `shift.test.ts` | Buka shift (satu per outlet, paralel), hitung buta, wajib shift untuk tunai, rekap kas sistem, tutup + selisih, refund di shift berikutnya |

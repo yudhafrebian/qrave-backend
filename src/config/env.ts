@@ -53,6 +53,22 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Piti by Layerbeat (opsional): secret key dari dashboard → Developer → API key.
+  // lbp_test_… = mode test, lbp_live_… = live (base URL sama).
+  PITI_SECRET_KEY: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^lbp_(test|live)_\S+$/, "must start with lbp_test_ or lbp_live_").optional(),
+  ),
+  // Secret webhook (whsec_…). Kosong = webhook Piti ditolak 503; status tetap bisa dicek lewat polling.
+  PITI_WEBHOOK_SECRET: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^whsec_\S+$/, "must start with whsec_").optional(),
+  ),
+  // Halaman frontend tujuan pembeli setelah membayar (https). Kosong = URL bawaan di dashboard Piti.
+  PITI_RETURN_URL: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().url().optional(),
+  ),
   // Dana online ditahan X hari sebelum bisa ditarik (settlement Midtrans ±D+1..D+2).
   BALANCE_HOLD_DAYS: z.coerce.number().int().min(0).default(2),
   // Interval semua job berkala (settlement saldo + siklus langganan). 0 = tidak jalan otomatis.
@@ -70,7 +86,18 @@ const schema = z.object({
   WITHDRAWAL_MIN_AMOUNT: z.coerce.number().int().min(1).default(50000),
   WITHDRAWAL_FEE: z.coerce.number().int().min(0).default(0),
   // Gateway untuk checkout baru. Transaksi lama tetap memakai gateway di kolom `provider`.
-  PAYMENT_GATEWAY: z.enum(["midtrans", "doku"]).default("midtrans"),
+  PAYMENT_GATEWAY: z.enum(["midtrans", "doku", "piti"]).default("midtrans"),
+  // Opsional: gateway terpisah per jenis pembayaran. Kosong = ikut PAYMENT_GATEWAY.
+  // Langganan = owner membayar Qrave. Order = pelanggan membayar makanan di halaman QR;
+  // "none" mematikan bayar online order di seluruh platform (pelanggan bayar di kasir).
+  PAYMENT_GATEWAY_SUBSCRIPTION: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(["midtrans", "doku", "piti"]).optional(),
+  ),
+  PAYMENT_GATEWAY_ORDER: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(["midtrans", "doku", "piti", "none"]).optional(),
+  ),
   // Opsional, untuk banyak instance di belakang load balancer (rate limit, realtime,
   // kunci job dibagi lewat Redis). Kosong = semua di memori proses (satu instance).
   REDIS_URL: z.preprocess(

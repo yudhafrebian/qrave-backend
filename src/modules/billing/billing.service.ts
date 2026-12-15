@@ -28,7 +28,7 @@ export const createCheckout = async (
   planPriceId: string,
   meta: AuditMeta,
 ) => {
-  const gateway = getActiveGateway(); // 503 bila belum dikonfigurasi
+  const gateway = getActiveGateway("subscription"); // 503 bila belum dikonfigurasi
 
   const price = await repo.findPayablePrice(planPriceId);
   if (!price)

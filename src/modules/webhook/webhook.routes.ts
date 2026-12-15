@@ -8,5 +8,7 @@ export const webhookRouter = Router();
 
 webhookRouter.post("/midtrans", controller.Notification("midtrans"));
 webhookRouter.post("/doku", controller.Notification("doku"));
+// Piti: Dashboard → Developer → Webhook, event payment.* dan refund.*.
+webhookRouter.post("/piti", controller.Notification("piti"));
 // Gateway tiruan untuk load test. Tanpa LOAD_TEST=true → 503.
 webhookRouter.post("/fake", controller.Notification("fake"));

@@ -6,17 +6,18 @@ Pembayaran online (langganan paket dan order QR pelanggan) lewat **satu akun pay
 
 | Hal | Aturan |
 |---|---|
-| Gateway yang tersedia | `midtrans` (Snap) dan `doku` (DOKU Checkout) |
-| Gateway untuk checkout **baru** | Env `PAYMENT_GATEWAY` (default `midtrans`) |
+| Gateway yang tersedia | `midtrans` (Snap), `doku` (DOKU Checkout), dan `piti` (Piti by Layerbeat) |
+| Gateway untuk checkout **baru** | Env `PAYMENT_GATEWAY` (default `midtrans`), bisa dipisah per jenis: `PAYMENT_GATEWAY_SUBSCRIPTION` (langganan) dan `PAYMENT_GATEWAY_ORDER` (order QR, termasuk `none` = bayar online dimatikan) |
 | Gateway untuk transaksi **lama** | Kolom `provider` di record pembayaran |
 | Reference di gateway | `SUB-<id SubscriptionPayment>` atau `PAY-<id Payment>` |
 | Status pembayaran | **Selalu diambil ulang dari API gateway**, tidak dipercaya dari body webhook |
-| Webhook | Satu URL per gateway: `/api/v1/webhooks/midtrans`, `/api/v1/webhooks/doku` |
+| Webhook | Satu URL per gateway: `/api/v1/webhooks/midtrans`, `/api/v1/webhooks/doku`, `/api/v1/webhooks/piti` |
 
 ## Status integrasi
 
 - Midtrans adalah gateway default.
 - Adapter DOKU Checkout sudah diuji di sandbox.
+- Adapter Piti diuji dengan mock sesuai dokumentasi Piti (`tests/piti.test.ts`); uji di mode test Piti sungguhan menyusul.
 - DOKU Sub Account (dana terpisah per outlet) **belum** diimplementasikan. Semua dana masuk ke akun Qrave, lalu dicatat sebagai saldo outlet. Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md).
 
 ## Adapter
@@ -48,8 +49,19 @@ Hasil `getStatus`:
 
 | Fungsi | Dipakai untuk | Gateway |
 |---|---|---|
-| `getActiveGateway()` | Checkout baru | `env.PAYMENT_GATEWAY` |
+| `getActiveGateway("subscription")` | Checkout langganan baru | `PAYMENT_GATEWAY_SUBSCRIPTION`, kosong = `PAYMENT_GATEWAY` |
+| `getActiveGateway("order")` | Checkout order QR baru | `PAYMENT_GATEWAY_ORDER`, kosong = `PAYMENT_GATEWAY`. `none` → `503 payment_gateway_unavailable` |
+| `isCheckoutAvailable("order")` | Flag `onlinePayment` di `GET /public/tables/:qrToken` | Gateway order aktif dan kredensialnya terisi |
 | `getGateway(payment.provider)` | Sinkron status, cancel, webhook | Gateway tempat transaksi itu dibuat |
+
+Kenapa dipisah: langganan adalah uang Qrave, sedangkan order QR adalah uang restoran. Akun gateway Qrave yang didaftarkan untuk jenis usaha langganan (mis. Piti, MCC 5968) tidak dipakai untuk menampung penjualan makanan restoran. Konfigurasi yang disarankan sampai ada model dana per restoran (mis. mitra Piti):
+
+```
+PAYMENT_GATEWAY_SUBSCRIPTION=piti
+PAYMENT_GATEWAY_ORDER=none
+```
+
+Pelanggan tetap bisa memesan lewat QR dan membayar di kasir. Mematikan order online tidak memengaruhi transaksi online yang sudah ada: status, webhook, dan refund-nya tetap diproses gateway di kolom `provider`.
 
 Akibatnya, setelah `PAYMENT_GATEWAY` diganti, transaksi lama tetap dicek ke gateway lamanya. Gateway baru cukup didaftarkan di objek `gateways` di `src/lib/payment-gateway/index.ts`.
 
@@ -185,6 +197,48 @@ Signature webhook DOKU memuat `Digest` dari byte asli body. Karena itu `src/app.
 3. Signature beda → 401 `invalid_signature`.
 4. Body harus punya `order.invoice_number`. Kalau tidak → 400 `validation_failed`.
 5. `invoice_number` dikembalikan ke bentuk reference (`PAY-<uuid>`). Invoice asing dikembalikan apa adanya, lalu diabaikan oleh webhook service.
+
+## Piti
+
+`src/lib/payment-gateway/piti.ts`. Piti by Layerbeat (https://docs.piti.id) lewat `fetch`, tanpa SDK. Transaksi diproses Manjo (PJP berizin BI); Piti sendiri tidak memegang izin PJP.
+
+| Env | Fungsi |
+|---|---|
+| `PITI_SECRET_KEY` | Secret key dari dashboard Piti. `lbp_test_…` = mode test, `lbp_live_…` = live (base URL sama, `https://pay.piti.id`). Kosong = gateway tidak aktif |
+| `PITI_WEBHOOK_SECRET` | Secret webhook (`whsec_…`). Kosong = webhook Piti dijawab 503 (status tetap tersinkron lewat polling) |
+| `PITI_RETURN_URL` | Opsional. Halaman frontend tujuan pembeli setelah membayar. Kosong = URL bawaan aplikasi di dashboard Piti |
+
+| Operasi | Request ke Piti |
+|---|---|
+| Checkout | `POST /v1/payments` `{ amount, reference, method: "any", expires_in: menit × 60, description, metadata }`, header `Idempotency-Key` = reference (kirim ulang tidak membuat payment kedua). Pembeli memilih QRIS / VA / kartu di halaman Piti. Hasil hanya URL (`checkout_url`), `token` = `null` |
+| Status | `GET /v1/payments?reference=<reference>`. Kosong → `null`. Bila ada lebih dari satu (Piti tidak menjamin reference unik), yang paling maju dipakai (refunded > paid > pending > expired > failed) dan dicatat `logger.warn` |
+| Cancel | Tidak ada API. `cancel()` tidak melakukan apa-apa; payment habis sendiri setelah `expires_in` |
+
+### Pemetaan status & metode
+
+| Piti | Qrave |
+|---|---|
+| `pending` | `PENDING` |
+| `paid` | `PAID` (atau `REFUNDED` bila `refunded_amount` > 0, refund sebagian) |
+| `refunded` | `REFUNDED` |
+| `expired` | `EXPIRED` |
+| `failed` | `FAILED` |
+
+Metode: `qris` → `QRIS`, `va` → `VIRTUAL_ACCOUNT`, `card` → `CREDIT_CARD`, `any` (belum memilih) → `null`. Nominal yang dicocokkan adalah `amount` (yang diminta Qrave), bukan `total`, karena `total` bisa termasuk biaya VA bila biaya dibebankan ke pembeli.
+
+### Webhook Piti
+
+URL: `https://API_DOMAIN/api/v1/webhooks/piti`, didaftarkan di dashboard Piti (per aplikasi, per mode).
+
+- Header `LayerbeatPay-Signature: t=<unix>,v1=<hex>`. `v1` = hex HMAC-SHA256 dengan `PITI_WEBHOOK_SECRET` atas `t + "." + body mentah`. Selisih `t` dengan jam server > 5 menit → 401. Dibandingkan dengan `timingSafeEqual`.
+- `payment.*` → reference dari `data.reference`.
+- `refund.*` hanya membawa `data.payment_id` → adapter mengambil payment-nya (`GET /v1/payments/<id>`) untuk mendapat reference. Karena itu `parseNotification` boleh async.
+- Event lain (`webhook.test`, `merchant.*`, `invoice.*`) → dijawab 200 dan diabaikan.
+- Piti mengirim ulang (at-least-once) sampai 9 kali; pemrosesan Qrave idempoten.
+
+### Belum dipakai
+
+Fitur Multi-Merchant Piti (mitra dengan saldo & pencairan sendiri, split payment, bagi hasil) belum diimplementasikan. Semua dana masih masuk ke akun Qrave seperti gateway lain.
 
 ## Webhook
 
