@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qrave API",
-    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.",
+    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.\n- Folder 30: isi `pitiWebhookSecret` (whsec_..., Current value saja, JANGAN di-share/commit), sama dengan PITI_WEBHOOK_SECRET di server. Server tanpa PITI_SECRET_KEY atau PITI_WEBHOOK_SECRET menjawab 503.\n- Folder 31: onboarding sub-merchant Piti LIVE. Jangan jalankan Create dengan data contoh: request ini membuat merchant sungguhan di akun induk Piti. Perlu akun Multi-Merchant aktif, migrasi terbaru, login OWNER, dan data mitra sebenarnya.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -219,6 +219,54 @@
     },
     {
       "key": "webhookSignature",
+      "value": ""
+    },
+    {
+      "key": "pitiWebhookSecret",
+      "value": ""
+    },
+    {
+      "key": "pitiSignature",
+      "value": ""
+    },
+    {
+      "key": "subMerchantId",
+      "value": ""
+    },
+    {
+      "key": "pitiSubMerchantIdempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "pitiLiveCreateConfirmed",
+      "value": "NO"
+    },
+    {
+      "key": "pitiVerificationPayload",
+      "value": "{}"
+    },
+    {
+      "key": "pitiPayoutAccountPayload",
+      "value": "{}"
+    },
+    {
+      "key": "pitiDocumentKind",
+      "value": ""
+    },
+    {
+      "key": "partnerLegalName",
+      "value": ""
+    },
+    {
+      "key": "partnerDisplayName",
+      "value": ""
+    },
+    {
+      "key": "partnerOwnerName",
+      "value": ""
+    },
+    {
+      "key": "partnerOwnerEmail",
       "value": ""
     },
     {
@@ -3196,7 +3244,7 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/public/tables/{{qrToken}}",
-            "description": "Tanpa login. Berisi business, outlet, meja, dan menu."
+            "description": "Tanpa login. Berisi business, outlet, meja, dan menu. `onlinePayment` = tombol 'Bayar online' boleh tampil (paket mendukung DAN gateway order aktif; PAYMENT_GATEWAY_ORDER=none → false)."
           },
           "event": [
             {
@@ -3205,7 +3253,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('ada menu', () => pm.expect(pm.response.json().data.menu.categories.length > 0).to.eql(true));"
+                  "pm.test('ada menu', () => pm.expect(pm.response.json().data.menu.categories.length > 0).to.eql(true));",
+                  "pm.test('onlinePayment boolean', () => pm.expect(typeof pm.response.json().data.onlinePayment).to.eql('boolean'));"
                 ]
               }
             }
@@ -8924,6 +8973,466 @@
                   "pm.test('status 409', () => pm.response.to.have.status(409));",
                   "pm.test('error account_has_business', () => pm.expect(pm.response.json().error.code).to.eql('account_has_business'));",
                   "pm.test('daftar usaha', () => pm.expect(pm.response.json().error.fields.businesses.length > 0).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "30. Webhook Piti",
+      "description": "Endpoint yang dipanggil Piti. Daftarkan URL publik di dashboard Piti → Webhook: https://<domain>/api/v1/webhooks/piti\nSignature: header LayerbeatPay-Signature t=<unix>,v1=HMAC-SHA256(whsec, t + '.' + rawBody), toleransi 5 menit.\nIsi variable `pitiWebhookSecret` (Current value saja, jangan di-share) = PITI_WEBHOOK_SECRET di server. Server tanpa PITI_SECRET_KEY atau PITI_WEBHOOK_SECRET menjawab 503.",
+      "item": [
+        {
+          "name": "Tanpa Signature (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/webhooks/piti",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_postman_test\",\n  \"type\": \"webhook.test\",\n  \"data\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error invalid_signature', () => pm.expect(pm.response.json().error.code).to.eql('invalid_signature'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Event webhook.test (signature benar)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/webhooks/piti",
+            "description": "Seperti tombol test di dashboard Piti: event selain payment.*/refund.* diterima (200) dan diabaikan. Untuk payment.* backend TIDAK percaya body: status diambil ulang lewat GET /v1/payments?reference=.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "LayerbeatPay-Signature",
+                "value": "{{pitiSignature}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_postman_test\",\n  \"type\": \"webhook.test\",\n  \"data\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('pitiWebhookSecret');",
+                  "if (!secret) console.warn('pitiWebhookSecret kosong: request ini akan 401.');",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "const body = JSON.stringify({ id: 'evt_postman_test', type: 'webhook.test', data: {} }, null, 2);",
+                  "const sig = CryptoJS.HmacSHA256(t + '.' + body, secret || '').toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('pitiSignature', 't=' + t + ',v1=' + sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Signature Kedaluwarsa (401)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/webhooks/piti",
+            "description": "Timestamp 10 menit lalu (lebih dari toleransi 5 menit) → ditolak walau signature-nya benar. Mencegah replay.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "LayerbeatPay-Signature",
+                "value": "{{pitiSignature}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_postman_test\",\n  \"type\": \"webhook.test\",\n  \"data\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('pitiWebhookSecret');",
+                  "if (!secret) console.warn('pitiWebhookSecret kosong: request ini akan 401.');",
+                  "const t = Math.floor(Date.now() / 1000) - 600;",
+                  "const body = JSON.stringify({ id: 'evt_postman_test', type: 'webhook.test', data: {} }, null, 2);",
+                  "const sig = CryptoJS.HmacSHA256(t + '.' + body, secret || '').toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('pitiSignature', 't=' + t + ',v1=' + sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('error invalid_signature', () => pm.expect(pm.response.json().error.code).to.eql('invalid_signature'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "31. Pendaftaran Sub-Merchant Piti (LIVE - manual)",
+      "description": "Folder ini membuat merchant sungguhan di akun induk Piti. Jalankan manual hanya dengan data mitra yang benar dan setelah owner menyetujui pengiriman data.\nSyarat: jalankan setelah business dibuat (folder 2), login sebagai OWNER, migrasi PitiSubMerchant sudah diterapkan, PITI_SECRET_KEY live owner, dan Multi-Merchant aktif di Piti.\nIsi partnerLegalName, partnerDisplayName, partnerOwnerName, dan partnerOwnerEmail. Verification/payout payload harus memakai field wajib terbaru dari Piti. PII hanya diteruskan ke Piti.\nCreate dilewati kecuali pitiLiveCreateConfirmed diubah manual menjadi YES. Setelah satu create, kembalikan ke NO. Idempotency-Key disimpan; kosongkan key hanya untuk merchant baru.",
+      "item": [
+        {
+          "name": "1. Login Owner",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Buat merchant Piti (LIVE)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants",
+            "description": "Membuat merchant mandiri di Piti LIVE. Jangan gunakan data contoh. ID lokal disimpan ke subMerchantId.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{pitiSubMerchantIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{partnerLegalName}}\",\n  \"displayName\": \"{{partnerDisplayName}}\",\n  \"owner\": {\n    \"name\": \"{{partnerOwnerName}}\",\n    \"email\": \"{{partnerOwnerEmail}}\"\n  },\n  \"consent\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('pitiLiveCreateConfirmed') !== 'YES') { console.warn('Create live dibatalkan. Ubah pitiLiveCreateConfirmed ke YES hanya setelah semua data dan izin mitra siap.'); pm.execution.skipRequest(); }",
+                  "let key = pm.collectionVariables.get('pitiSubMerchantIdempotencyKey');",
+                  "if (!key) { key = pm.variables.replaceIn('{{$guid}}'); pm.collectionVariables.set('pitiSubMerchantIdempotencyKey', key); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('subMerchantId', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Kirim data verifikasi",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/verification",
+            "description": "Ganti pitiVerificationPayload dengan object JSON berisi field verifikasi yang Piti minta.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{pitiVerificationPayload}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Kirim rekening pencairan",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/payout-account",
+            "description": "Ganti pitiPayoutAccountPayload dengan object JSON rekening atas nama mitra.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{{pitiPayoutAccountPayload}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Upload dokumen verifikasi",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/documents",
+            "description": "Pilih file di Postman, isi pitiDocumentKind sesuai jenis dokumen. Maksimal 5 MB (akta maksimal 15 MB). Qrave meneruskan bytes mentah ke Piti dengan kind di query dan nama file di X-Filename.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "kind",
+                  "value": "{{pitiDocumentKind}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Submit verifikasi ke Piti",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/submit",
+            "description": "Body default {consent:true}. Jika Piti membalas terms_required, tambahkan acceptTerms sesuai versi terms Piti; sertakan ownerEmail bila Piti meminta email pemilik untuk konfirmasi terms.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"consent\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Sinkronkan status Piti",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}",
+            "description": "Membaca status terbaru dari Piti dan menyimpannya di Qrave."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Lihat kelengkapan verifikasi",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/verification",
+            "description": "Menampilkan `verification` dari Piti: missing, steps, documents, payoutAccount (nomor tersamar), reviewNote, reviewItems."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Kirim ulang tautan tanda tangan PKS",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/agreement/sign-link",
+            "description": "Untuk mitra perusahaan yang belum menandatangani PKS. Tautan baru berlaku 30 hari; tautan lama tidak berlaku. Kosongkan body untuk memakai penanda tangan yang sama.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{partnerOwnerName}}\",\n  \"email\": \"{{partnerOwnerEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Daftar pengajuan",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }

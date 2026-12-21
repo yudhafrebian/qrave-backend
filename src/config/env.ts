@@ -30,7 +30,7 @@ const schema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   GOOGLE_CLIENT_ID: z.string().min(1),
   GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
-  APP_NAME: z.string().min(1).default("Vlairwitch App"),
+  APP_NAME: z.string().min(1).default("Qrave"),
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z

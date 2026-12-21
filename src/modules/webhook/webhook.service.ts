@@ -7,6 +7,7 @@ import {
 } from "../../lib/payment-gateway";
 import { applyGatewayResult } from "../billing/billing.service";
 import { applyOrderGatewayResult } from "../payment/payment.service";
+import { applyWebhook as applyPitiSubMerchantWebhook } from "../piti-sub-merchant/piti-sub-merchant.service";
 
 const uuidSchema = z.uuid();
 
@@ -18,6 +19,12 @@ export const handleNotification = async (
 ) => {
   const gateway = getGateway(gatewayName);
   const reference = await gateway.parseNotification(req); // 400 / 401
+
+  // Piti merchant.* event sudah diverifikasi signature-nya oleh adapter.
+  if (gateway.name === "piti" && reference.startsWith("event:merchant.")) {
+    await applyPitiSubMerchantWebhook(req.body);
+    return;
+  }
 
   const target = parseGatewayReference(reference);
   if (!target || !uuidSchema.safeParse(target.id).success) {

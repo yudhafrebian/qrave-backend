@@ -105,6 +105,8 @@ node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/je
 
 `tests/setup/env.ts` memanggil `dotenv.config({ path: ".env.test", override: true })` sebelum kode aplikasi dimuat. Setelah itu, `dotenv.config()` di `src/config/env.ts` **tidak** menimpa nilai-nilai tersebut, karena dotenv tidak menimpa variabel yang sudah ada.
 
+Kebalikannya: variabel yang **tidak ada** di `.env.test` akan terisi dari `.env` (dev). Untuk pilihan gateway, kunci Piti, dan data penerbit invoice (`PAYMENT_GATEWAY_SUBSCRIPTION`, `PAYMENT_GATEWAY_ORDER`, `PITI_SECRET_KEY`, `PITI_WEBHOOK_SECRET`, `PITI_RETURN_URL`, `INVOICE_ISSUER_*`), `tests/setup/env.ts` mengisinya dengan string kosong (= tidak di-set) bila tidak ada di `.env.test`. Jadi mis. `PAYMENT_GATEWAY_ORDER=none` di `.env` dev tidak mematikan bayar online di test.
+
 ### Struktur
 
 ```
@@ -165,6 +167,7 @@ Bagian Qrave:
 | `catalog.test.ts`, `table.test.ts`, `sold-out.test.ts` | Katalog, harga per outlet, menu, meja & QR publik, tanda habis produk & varian, item tidak tersedia, refund tunai |
 | `order.test.ts`, `order.pricing.test.ts`, `payment.test.ts`, `kitchen.test.ts` | Order POS & QR, perhitungan pajak/service, status, pembayaran manual & refund, layar dapur |
 | `online-payment.test.ts`, `doku.test.ts`, `piti.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU dan Piti (signature dihitung ulang dari spesifikasi; Piti: checkout + Idempotency-Key, webhook payment/refund, polling, langganan + invoice), antrean perlu refund, helper |
+| `piti-sub-merchant.test.ts` | Onboarding mitra Piti (mock sesuai OpenAPI): buat merchant + idempotency, akses OWNER, verifikasi/rekening/dokumen/submit, `terms_required`, sinkronisasi status & `review_note`, tautan ulang PKS, webhook `merchant.*`, pemetaan error Piti |
 | `scaling.test.ts` | Kunci job antar instance (`withLock`, dengan Redis tiruan) dan health check dengan/tanpa Redis |
 | `idempotency.test.ts` | `Idempotency-Key`: kirim ulang order POS/QR, pembayaran, refund tunai; request paralel; key dipakai ulang dengan isi beda; request gagal tidak disimpan; pembersihan 7 hari |
 | `shift.test.ts` | Buka shift (satu per outlet, paralel), hitung buta, wajib shift untuk tunai, rekap kas sistem, tutup + selisih, refund di shift berikutnya |
@@ -227,7 +230,7 @@ npx tsc --noEmit -p tsconfig.test.json
 Koleksi: `postman/qrave.postman_collection.json`, berisi **semua endpoint API** dalam satu file:
 
 - **Auth** (folder Health s.d. Admin): 27 request.
-- **Qrave** (folder `0. Login` s.d. `26. Menu Habis & Refund Tunai`). Isi dulu `ownerEmail`/`ownerPassword`, `adminEmail` dan `cashierEmail` (dua akun lain yang sudah terdaftar), serta `superAdminEmail`/`superAdminPassword`. Id yang dibuat (businessId, outletId, productId, dst.) disimpan otomatis ke variabel koleksi.
+- **Qrave** (folder `0. Login` s.d. `30. Webhook Piti`). Isi dulu `ownerEmail`/`ownerPassword`, `adminEmail` dan `cashierEmail` (dua akun lain yang sudah terdaftar), serta `superAdminEmail`/`superAdminPassword`. Id yang dibuat (businessId, outletId, productId, dst.) disimpan otomatis ke variabel koleksi.
 
 Sumber request Qrave ada di `scripts/postman-qrave.js` (dipakai oleh `scripts/generate-postman.js`). Deskripsi koleksi di Postman menjelaskan urutan dan syarat tiap folder. Ringkasnya:
 
@@ -241,8 +244,11 @@ Sumber request Qrave ada di `scripts/postman-qrave.js` (dipakai oleh `scripts/ge
 | 24 | Laporan dasar, lalu (setelah paket PRO diaktifkan) laporan lanjutan | Berurutan |
 | 25 | Panel super admin | Berurutan |
 | 26 | Tanda habis produk & varian, refund tunai di kasir | Berurutan |
+| 27, 28 | Struk & slip dapur; shift kasir, open bill & diskon | Berurutan |
+| 29 | Tutup usaha permanen (OTP) dan syarat hapus akun | Salin kode OTP dari email ke `otpCode` |
+| 30 | Webhook Piti: tanpa signature (401), `webhook.test` dengan signature benar (200), signature kedaluwarsa (401) | Isi `pitiWebhookSecret` di **Current value** saja = `PITI_WEBHOOK_SECRET` server. Server tanpa `PITI_SECRET_KEY`/`PITI_WEBHOOK_SECRET` menjawab 503 |
 
-`tests/postman-collection.test.ts` menjalankan folder-folder ini secara otomatis (gateway di-mock, kode OTP diambil dari email mock, `BALANCE_HOLD_DAYS=0` dan minimal penarikan Rp10.000 diatur sendiri oleh test). Setelah mengubah `scripts/postman-qrave.js`, jalankan `npm run postman:generate` lalu `npm test`.
+`tests/postman-collection.test.ts` menjalankan folder-folder ini secara otomatis (gateway di-mock, kode OTP diambil dari email mock, `BALANCE_HOLD_DAYS=0`, minimal penarikan Rp10.000, serta kunci & webhook secret Piti uji diatur sendiri oleh test). Setelah mengubah `scripts/postman-qrave.js`, jalankan `npm run postman:generate` lalu `npm test`.
 
 ### Generate ulang koleksi
 

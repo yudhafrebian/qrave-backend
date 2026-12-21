@@ -1,6 +1,6 @@
 // Menjalankan koleksi Postman (postman/qrave.postman_collection.json) terhadap app in-process (DB test).
 // Regenerasi koleksi dulu bila scripts/postman-qrave.js berubah: npm run postman:generate.
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import request from "supertest";
@@ -13,14 +13,25 @@ import { lastEmailTo } from "./helpers/mail";
 import { sendMail } from "../src/lib/mailer";
 
 // Koleksi mengandalkan settlement langsung cair & penarikan Rp10.000.
-const original = { hold: env.BALANCE_HOLD_DAYS, min: env.WITHDRAWAL_MIN_AMOUNT };
+const PITI_WEBHOOK_SECRET = "whsec_postman_collection_test";
+const original = {
+  hold: env.BALANCE_HOLD_DAYS,
+  min: env.WITHDRAWAL_MIN_AMOUNT,
+  pitiKey: env.PITI_SECRET_KEY,
+  pitiSecret: env.PITI_WEBHOOK_SECRET,
+};
 beforeAll(() => {
   env.BALANCE_HOLD_DAYS = 0;
   env.WITHDRAWAL_MIN_AMOUNT = 10000;
+  // Folder 30 (webhook Piti) tidak memanggil API Piti: kunci cukup ada.
+  env.PITI_SECRET_KEY = "lbp_test_postman_collection";
+  env.PITI_WEBHOOK_SECRET = PITI_WEBHOOK_SECRET;
 });
 afterAll(async () => {
   env.BALANCE_HOLD_DAYS = original.hold;
   env.WITHDRAWAL_MIN_AMOUNT = original.min;
+  env.PITI_SECRET_KEY = original.pitiKey;
+  env.PITI_WEBHOOK_SECRET = original.pitiSecret;
   await prisma.$disconnect();
 });
 
@@ -41,6 +52,7 @@ jest.spyOn(global, "fetch").mockImplementation(async (input) => {
 
 const CryptoJS = {
   SHA512: (v: string) => ({ toString: () => createHash("sha512").update(v).digest("hex") }),
+  HmacSHA256: (v: string, key: string) => ({ toString: () => createHmac("sha256", key).update(v).digest("hex") }),
   enc: { Hex: {} },
 };
 
@@ -63,6 +75,7 @@ it("koleksi Postman lolos semua test", async () => {
     adminEmail: "admin@x.com", cashierEmail: "kasir@x.com",
     superAdminEmail: "sa@x.com", superAdminPassword: DEFAULT_PASSWORD,
     midtransServerKey: process.env.MIDTRANS_SERVER_KEY!,
+    pitiWebhookSecret: PITI_WEBHOOK_SECRET,
   });
 
   const sub = (s: string) =>
@@ -91,10 +104,20 @@ it("koleksi Postman lolos semua test", async () => {
         if (!m) throw new Error(`${it.name}: kode tidak ditemukan. calls=${calls.length} text=${text.slice(0, 200)}`);
         vars.otpCode = m[1]!;
       }
-      const pmPre = { collectionVariables: { set: (k: string, v: string) => { vars[k] = v; }, get: (k: string) => vars[k] } };
+      let skip = false;
+      const variablesShim = {
+        replaceIn: (s: string) => sub(s.replace("{{$guid}}", randomUUID())),
+      };
+      const pmPre = {
+        collectionVariables: { set: (k: string, v: string) => { vars[k] = v; }, get: (k: string) => vars[k] },
+        variables: variablesShim,
+        execution: { skipRequest: () => { skip = true; } },
+      };
       for (const ev of it.event ?? []) {
         if (ev.listen === "prerequest") new Function("pm", "CryptoJS", "console", ev.script.exec.join("\n"))(pmPre, CryptoJS, { warn() {}, log() {} });
       }
+      // Folder yang punya guard `pm.execution.skipRequest()` (mis. create live sub-merchant) dilewati.
+      if (skip) continue;
       const url = sub(r.url).replace(vars.baseUrl!, "");
       let call = (agent as any)[r.method.toLowerCase()](url).set("X-Requested-With", "XMLHttpRequest");
       for (const h of r.header ?? []) {
@@ -127,6 +150,7 @@ it("koleksi Postman lolos semua test", async () => {
           headers: { get: (name: string) => res.headers[name.toLowerCase()] },
         },
         expect: expectShim,
+        variables: variablesShim,
         collectionVariables: { set: (k: string, v: string) => { vars[k] = v; }, get: (k: string) => vars[k] },
       };
       for (const ev of it.event ?? []) {
@@ -135,7 +159,9 @@ it("koleksi Postman lolos semua test", async () => {
     }
   };
 
-  await run(col.item.filter((i: Item) => /^\d+\. /.test(i.name)), "");
+  // Folder 31 (onboarding sub-merchant Piti) bersifat LIVE & manual: membuat merchant
+  // sungguhan di Piti, jadi tidak dijalankan otomatis.
+  await run(col.item.filter((i: Item) => /^\d+\. /.test(i.name) && !i.name.startsWith("31. ")), "");
   console.log(`requests dijalankan: ${count}`);
   expect(failures).toEqual([]);
 });

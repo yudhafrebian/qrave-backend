@@ -265,6 +265,7 @@ model User {
   openedShifts         CashShift[]      @relation("CashShiftOpenedBy")
   closedShifts         CashShift[]      @relation("CashShiftClosedBy")
   cashMovements        CashMovement[]   @relation("CashMovementCreatedBy")
+  createdPitiSubMerchants PitiSubMerchant[]
 
   @@index([deletionScheduledAt])
 }
@@ -342,6 +343,7 @@ model Business {
   subscriptions  Subscription[]
   invoices       SubscriptionInvoice[]
   auditLogs      AuditLog[]
+  pitiSubMerchants PitiSubMerchant[]
 }
 
 model BusinessMember {
@@ -357,6 +359,35 @@ model BusinessMember {
 
   @@unique([businessId, userId])
   @@index([userId])
+}
+
+// Hanya ID/status Piti disimpan; data verifikasi dan rekening dikirim langsung
+// ke Piti dan tidak disimpan di database Qrave.
+model PitiSubMerchant {
+  id                    String   @id @default(uuid()) @db.Uuid
+  businessId            String   @db.Uuid
+  createdById           String   @db.Uuid
+  idempotencyKey        String
+  requestHash           String
+  pitiMerchantId        String   @unique
+  name                  String
+  displayName           String
+  status                String   @default("draft")
+  verificationStatus   String?
+  agreementStatus      String?
+  verificationNote     String?
+  consentAt             DateTime @default(now())
+  submittedAt           DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  createdBy User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, name])
+  @@index([businessId, createdAt])
+  @@index([createdById, createdAt])
 }
 
 model Outlet {

@@ -233,12 +233,22 @@ URL: `https://API_DOMAIN/api/v1/webhooks/piti`, didaftarkan di dashboard Piti (p
 - Header `LayerbeatPay-Signature: t=<unix>,v1=<hex>`. `v1` = hex HMAC-SHA256 dengan `PITI_WEBHOOK_SECRET` atas `t + "." + body mentah`. Selisih `t` dengan jam server > 5 menit → 401. Dibandingkan dengan `timingSafeEqual`.
 - `payment.*` → reference dari `data.reference`.
 - `refund.*` hanya membawa `data.payment_id` → adapter mengambil payment-nya (`GET /v1/payments/<id>`) untuk mendapat reference. Karena itu `parseNotification` boleh async.
-- Event lain (`webhook.test`, `merchant.*`, `invoice.*`) → dijawab 200 dan diabaikan.
+- `merchant.*` memperbarui status sub-merchant lokal menggunakan `data.id`; event lain (`webhook.test`, `invoice.*`) dijawab 200 dan diabaikan.
 - Piti mengirim ulang (at-least-once) sampai 9 kali; pemrosesan Qrave idempoten.
 
-### Belum dipakai
+Postman: folder **30. Webhook Piti** (isi `pitiWebhookSecret` di Current value saja).
 
-Fitur Multi-Merchant Piti (mitra dengan saldo & pencairan sendiri, split payment, bagi hasil) belum diimplementasikan. Semua dana masih masuk ke akun Qrave seperti gateway lain.
+### Pendaftaran mitra sub-merchant dari Qrave
+
+Pemilik business Qrave dapat membuka pendaftaran mandiri untuk mitra dari dashboard Qrave. Backend membuat merchant `mandiri` di Piti, meneruskan form verifikasi, rekening pencairan dan dokumen, lalu mengirim pengajuan. Data verifikasi dan rekening tidak disimpan di Qrave; database hanya menyimpan relasi business, ID merchant Piti, dan status pengajuan.
+
+Endpoint berada di [referensi API](10-referensi-api.md#business--anggota). Hanya OWNER business yang dapat mengelola pengajuan. Pembuatan merchant memerlukan header `Idempotency-Key` dan `consent: true`; pengajuan ke Piti memerlukan `PITI_SECRET_KEY` live milik owner bisnis induk serta add-on Multi-Merchant yang aktif. Piti memproses verifikasi dan mengirim event `merchant.verification.approved`, `merchant.verification.rejected`, `merchant.agreement.signed`, dan `merchant.live` ke webhook yang sudah dikonfigurasi. Mitra perusahaan menandatangani perjanjiannya sendiri melalui tautan dari Piti.
+
+Body pembuatan menerima `name`, `displayName`, `owner: { name, email }`, dan `consent: true`. Endpoint `PATCH verification` dan `PUT payout-account` meneruskan objek JSON ke Piti; frontend perlu mengirim field sesuai form verifikasi Piti. `GET verification` mengembalikan ringkasan kelengkapan dari Piti tanpa data pribadi: `status`, `businessType`, `missing`, `steps[]` (`key`, `title`, `complete`, `missing`, `fixNote`), `documents[]` (`id`, `kind`, `filename`, `contentType`, `size`, `source`, `createdAt`), `payoutAccount` (nomor rekening tersamar), `submittedAt`, `reviewedAt`, `reviewNote`, dan `reviewItems[]`. Semua respons tulis (`PATCH verification`, `PUT payout-account`, upload dokumen, `submit`) juga menyertakan objek `verification` yang sama. Status Qrave (`status`) diturunkan dari `Merchant.status` dan `verification_status` Piti: `draft`, `submitted` (termasuk yang verifikasinya sudah `approved` tapi belum `live`), `rejected`, `live`, atau `suspended`. `review_note` diambil dari `GET /verification`, bukan dari `GET /merchants/{id}`. Upload ke Qrave memakai multipart dengan file `file` dan field teks `kind`. Backend meneruskan bytes mentah ke Piti, `kind` sebagai query parameter, MIME di `Content-Type`, dan nama file URL-encoded di `X-Filename`. Batasnya 5 MB, kecuali dokumen `akta` sampai 15 MB. Tetapkan `business_type` di verifikasi sebelum mengunggah dokumen. `POST submit` memerlukan `{ "consent": true }` untuk konfirmasi Qrave; bila respons Piti menyatakan `terms_required`, kirim juga `acceptTerms` sesuai versi terms Piti dan `ownerEmail` bila diminta untuk pemilik merchant. `POST agreement/sign-link` mengirim ulang tautan tanda tangan PKS (berlaku 30 hari; tautan lama tidak berlaku lagi) dan opsional mengoreksi `name`/`email` penanda tangan. Qrave menyimpan waktu persetujuan, tetapi tidak menyimpan nilai form, rekening, atau dokumen.
+
+Kesalahan dari Piti diteruskan dengan kode `piti_request_rejected` dan `fields.piti` berisi kode error Piti (mis. `terms_required`, `kyc_locked`, `agreement_not_open`). Status HTTP Piti 400/409/422 diteruskan apa adanya, 429 → 429, sedangkan 401/403/5xx → 502 karena menyangkut kunci atau layanan server; bila Piti tidak terjangkau → 502 `piti_unavailable`. `submit` dengan `missing` yang belum kosong → 422 `piti_verification_incomplete` dengan `fields.missing`.
+
+Catatan: Piti mensyaratkan kunci induk live untuk satu bisnis induk. Integrasi saat ini memakai satu `PITI_SECRET_KEY` server, jadi seluruh sub-merchant yang dibuat melalui API ini berada di bawah akun induk Piti yang terkait dengan kunci tersebut.
 
 ## Webhook
 
@@ -407,6 +417,7 @@ Daftar antrean: `GET /admin/payments/needs-refund`. Lihat [28 · Panel Super Adm
 | 17. Langganan via Midtrans (Sandbox) | Checkout `SUB-` |
 | 18. Webhook Midtrans | Signature salah (401) dan simulasi notifikasi. Butuh variable `midtransServerKey` (isi di Current value, jangan di-share) |
 | 21. Bayar Online Order QR (Sandbox) | Bayar online sampai `PAID`, bayar di kasir saat checkout online terbuka, ditolak 403 di paket FREE |
+| 30. Webhook Piti | Tanpa signature (401), `webhook.test` dengan signature benar (200), signature kedaluwarsa (401). Butuh variable `pitiWebhookSecret` = `PITI_WEBHOOK_SECRET` server (Current value saja) |
 
 ## Test otomatis
 

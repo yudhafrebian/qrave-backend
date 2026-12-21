@@ -401,6 +401,15 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | PATCH | `/businesses/:businessId/outlets/:outletId/status` | OWNER/ADMIN | Aktifkan / nonaktifkan outlet | [21](21-multi-tenant.md) |
 | GET | `/businesses/:businessId/close-check` | OWNER | Syarat tutup usaha (saldo, penarikan, shift, pembayaran menunggu) | [33](33-hapus-akun-data-pribadi.md#tutup-usaha) |
 | POST | `/businesses/:businessId/close` | OWNER | Tutup usaha permanen (`confirmName` + `otpCode`) | [33](33-hapus-akun-data-pribadi.md#tutup-usaha) |
+| GET | `/businesses/:businessId/piti/sub-merchants` | OWNER | Daftar pengajuan sub-merchant Piti |
+| POST | `/businesses/:businessId/piti/sub-merchants` | OWNER | Buat mitra Piti (`Idempotency-Key` wajib; `consent: true`) |
+| GET | `/businesses/:businessId/piti/sub-merchants/:subMerchantId` | OWNER | Sinkronkan dan lihat status verifikasi Piti |
+| GET | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification` | OWNER | Lihat kelengkapan verifikasi Piti (`missing`, `steps`, `documents`, `payoutAccount`, `reviewNote`) |
+| PATCH | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification` | OWNER | Kirim/perbarui data verifikasi ke Piti |
+| PUT | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/payout-account` | OWNER | Kirim rekening pencairan ke Piti |
+| POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/documents` | OWNER | Upload dokumen verifikasi (multipart: file `file` + teks `kind`; 5 MB, `akta` 15 MB) |
+| POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/submit` | OWNER | Ajukan verifikasi ke Piti (`consent: true`) |
+| POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/agreement/sign-link` | OWNER | Kirim ulang tautan tanda tangan PKS mitra (`name`, `email` opsional) |
 
 ### Outlet, anggota outlet & charge setting
 

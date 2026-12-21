@@ -19,10 +19,20 @@ const req = (name, method, path, opts = {}) => {
         header: [{ key: "Content-Type", value: "application/json" }, ...(opts.headers || [])],
         body: json(opts.body),
       }),
+      ...(opts.rawBody !== undefined && {
+        header: [{ key: "Content-Type", value: "application/json" }, ...(opts.headers || [])],
+        body: { mode: "raw", raw: opts.rawBody, options: { raw: { language: "json" } } },
+      }),
       ...(!opts.body && opts.headers && { header: opts.headers }),
       // Upload file (multipart). Di Postman, pilih file lewat kolom "Select Files".
       ...(opts.file && {
-        body: { mode: "formdata", formdata: [{ key: opts.file, type: "file", src: [] }] },
+        body: {
+          mode: "formdata",
+          formdata: [
+            { key: typeof opts.file === "string" ? opts.file : opts.file.field, type: "file", src: [] },
+            ...(typeof opts.file === "string" ? [] : (opts.file.textFields ?? []).map((field) => ({ ...field, type: "text" }))),
+          ],
+        },
       }),
     },
     event: [],
