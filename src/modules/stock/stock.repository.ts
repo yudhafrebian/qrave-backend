@@ -13,9 +13,16 @@ export type StockRow = StockTarget & {
   trackStock: boolean;
   stockQty: number;
   soldOutDate: Date | null;
+  lowStockThreshold: number | null;
 };
 
-const rowSelect = { id: true, trackStock: true, stockQty: true, soldOutDate: true } as const;
+const rowSelect = {
+  id: true,
+  trackStock: true,
+  stockQty: true,
+  soldOutDate: true,
+  lowStockThreshold: true,
+} as const;
 
 // Kunci baris stok (sampai transaksi selesai), lalu baca nilainya. Urutan kunci selalu sama
 // (produk dulu, lalu varian, masing-masing urut id) supaya dua order dengan isi yang sama
@@ -57,7 +64,7 @@ export const lockStockRows = async (
 export const updateStockRow = (
   tx: Tx,
   row: StockRow,
-  data: { stockQty?: number; trackStock?: boolean },
+  data: { stockQty?: number; trackStock?: boolean; lowStockThreshold?: number | null },
 ): Promise<unknown> =>
   row.variantId
     ? tx.outletProductVariant.update({ where: { id: row.id }, data, select: { id: true } })
@@ -65,6 +72,16 @@ export const updateStockRow = (
 
 export const createMovements = (tx: Tx, data: Prisma.StockMovementCreateManyInput[]) =>
   tx.stockMovement.createMany({ data });
+
+export const findItemNames = async ({ productId, variantId }: StockTarget) => {
+  const [product, variant] = await Promise.all([
+    prisma.product.findUnique({ where: { id: productId }, select: { name: true } }),
+    variantId
+      ? prisma.productVariant.findUnique({ where: { id: variantId }, select: { name: true } })
+      : null,
+  ]);
+  return { productName: product?.name ?? "", variantName: variant?.name ?? null };
+};
 
 export const countActiveVariants = (tx: Tx, productId: string) =>
   tx.productVariant.count({ where: { productId, active: true } });

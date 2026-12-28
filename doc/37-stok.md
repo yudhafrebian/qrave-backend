@@ -1,6 +1,6 @@
 # 37 · Stok Barang Jadi
 
-Stok satuan untuk barang yang dijual apa adanya (teh botol, kue, kerupuk), terpisah per outlet. Tersedia di semua paket. Bahan baku dan resep **tidak** termasuk.
+Stok satuan untuk barang yang dijual apa adanya (teh botol, kue, kerupuk), terpisah per outlet. Tersedia di semua paket; peringatan stok menipis dan laporan khusus Pro (fitur `advancedReports`). Bahan baku dan resep **tidak** termasuk.
 
 Kode: `src/modules/stock`. Postman: folder **32. Stok Barang Jadi**.
 
@@ -47,10 +47,10 @@ Semua di bawah `/api/v1/outlets/:outletId`. OWNER/ADMIN business punya akses MAN
 Satu baris per produk tanpa varian, atau per varian. `?tracked=true` = hanya yang dilacak.
 
 ```json
-{ "productName": "Teh Botol", "variantName": null, "sku": null, "productId": "...", "variantId": null, "trackStock": true, "stockQty": 24, "soldOut": false }
+{ "productName": "Teh Botol", "variantName": null, "sku": null, "productId": "...", "variantId": null, "trackStock": true, "stockQty": 24, "soldOut": false, "lowStockThreshold": 5, "lowStock": false }
 ```
 
-`stockQty: null` = tidak dilacak.
+`stockQty: null` = tidak dilacak. `?low=true` (Pro) = hanya yang menipis atau habis. Di paket lain `lowStockThreshold` selalu `null`, `lowStock` selalu `false`, dan `?low=true` dijawab `403`.
 
 ### `PUT /stock/tracking` (MANAGER)
 
@@ -59,6 +59,14 @@ Satu baris per produk tanpa varian, atau per varian. `?tracked=true` = hanya yan
 ```
 
 `variantId` hanya untuk produk bervarian. `quantity` wajib saat menyalakan dan tidak boleh ada saat mematikan. Audit: `stock.track` / `stock.untrack`.
+
+### `PUT /stock/threshold` (MANAGER, Pro)
+
+```json
+{ "productId": "...", "lowStockThreshold": 5 }
+```
+
+Stok disebut **menipis** bila sisa ≤ batas. `null` menghapus batas. Saat sisa turun melewati batas, layar kasir menerima [`stock:low`](29-realtime.md). Tidak ada email. Turun paket → batas tetap tersimpan, peringatan berhenti. Audit: `stock.set-threshold`.
 
 ### `POST /stock/movements` (MANAGER)
 
@@ -78,12 +86,28 @@ Kirim `Idempotency-Key` supaya kirim ulang tidak menambah dua kali. Audit: `stoc
 
 Terbaru dulu, dengan `page`/`pageSize`. Filter: `productId`, `variantId`, `type`.
 
+### Laporan mutasi stok (Pro)
+
+`GET /reports/stock?from=2026-12-01&to=2026-12-31` (MANAGER). Rentang tanggal sama seperti [laporan lain](27-laporan.md#rentang-tanggal): zona waktu outlet, inklusif, kosong = hari ini. `GET /reports/stock.csv` untuk versi CSV.
+
+```json
+{ "productId": "...", "variantId": null, "productName": "Teh Botol", "variantName": null, "sku": null,
+  "opening": 10, "restock": 24, "sold": 18, "returned": 2, "waste": 1, "correction": -1, "closing": 16 }
+```
+
+`opening + restock − sold + returned − waste + correction = closing`
+
+- Yang tampil: barang yang dilacak, atau yang stoknya berubah di rentang itu.
+- `sold` = dipotong oleh **order**, dihitung pada tanggal order dibuat, termasuk yang belum lunas. Karena itu angkanya bisa berbeda dari produk terlaris, yang memakai tanggal lunas.
+- Stok awal saat pelacakan dinyalakan masuk ke `correction`.
+
 Kode error ada di [11 · Kode Error](11-kode-error.md).
 
 ## Untuk frontend
 
 - **POS:** tampilkan `stock` dari `GET /outlets/:outletId/menu`, dan batasi jumlah di keranjang.
 - **Halaman QR:** sisa stok tidak dikirim ke publik. Tangani `insufficient_stock:<sisa>` di `fields`, misalnya "Sisa 2".
+- **Stok menipis (Pro):** dengarkan `stock:low` di layar kasir, dan pakai `?low=true` untuk daftar belanja.
 - **Refund:** tampilkan pilihan "Kembalikan ke stok" dan kirim `returnStock`. Default: tidak dicentang.
 - **Realtime:** `menu:sold-out` dikirim saat stok menjadi 0 dan saat terisi lagi. Perubahan jumlah lainnya tidak dikirim, jadi muat ulang menu untuk angka terbaru.
 - **Order QR:** beri tahu pelanggan bahwa order batal bila tidak dibayar dalam 30 menit, dan tangani status `CANCELLED`.

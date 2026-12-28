@@ -334,6 +334,7 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261218000000_piti_sub_merchants` | Tabel `PitiSubMerchant` |
 | `20261228000000_payment_gateway_merchant` | `gatewayMerchantId` di `Payment` (mitra penerima dana) |
 | `20261228100000_finished_goods_stock` | Tabel `StockMovement`, `trackStock`/`stockQty` di `OutletProduct` dan `OutletProductVariant` (+ CHECK ≥ 0), `stockHeld` di `OrderItem`, index `Order(status, updatedAt)` |
+| `20261228110000_low_stock_threshold` | `lowStockThreshold` di `OutletProduct` dan `OutletProductVariant` |
 | `20261209120000_product_image_key` | `Product.imageUrl` (URL bebas) diganti `imageKey` (key file foto di storage). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
 
 ### Jangan lupa `prisma generate`

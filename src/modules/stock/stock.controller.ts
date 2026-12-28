@@ -22,6 +22,11 @@ export const SetStockTracking = async (req: Request, res: Response) => {
   res.status(200).send({ success: true, data });
 };
 
+export const SetStockThreshold = async (req: Request, res: Response) => {
+  const data = await service.setStockThreshold(outletFrom(req), req.body, auditMetaFromReq(req));
+  res.status(200).send({ success: true, data });
+};
+
 export const ListStockMovements = async (req: Request, res: Response) => {
   const query = parseOrThrow(listMovementsQuerySchema, req.query);
   const { items, meta } = await service.listStockMovements(req.outlet!.id, query);

@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { requireAuth } from "../../middlewares/requireAuth";
+import { requireFeature } from "../../middlewares/requireFeature";
 import { loadOutletContext, requireOutletRole } from "../../middlewares/tenant";
 import { validateBody } from "../../middlewares/validate";
 import * as controller from "./stock.controller";
-import { stockMovementSchema, stockTrackingSchema } from "./stock.schema";
+import { stockMovementSchema, stockThresholdSchema, stockTrackingSchema } from "./stock.schema";
 
 // Stok barang jadi per outlet, semua paket. Di-mount di /outlets.
 export const outletStockRouter = Router();
@@ -24,6 +25,15 @@ outletStockRouter.put(
   manager,
   validateBody(stockTrackingSchema),
   controller.SetStockTracking,
+);
+// Peringatan stok menipis: paket dengan fitur advancedReports (Pro).
+outletStockRouter.put(
+  "/:outletId/stock/threshold",
+  ...o,
+  manager,
+  requireFeature("advancedReports"),
+  validateBody(stockThresholdSchema),
+  controller.SetStockThreshold,
 );
 outletStockRouter.get("/:outletId/stock/movements", ...o, manager, controller.ListStockMovements);
 outletStockRouter.post(

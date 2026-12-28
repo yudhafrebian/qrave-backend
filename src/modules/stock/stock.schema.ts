@@ -27,6 +27,12 @@ export const stockTrackingSchema = z
     }
   });
 
+// Batas stok menipis. null = hapus batas (tanpa peringatan).
+export const stockThresholdSchema = z.object({
+  ...target,
+  lowStockThreshold: quantity.min(1).nullable(),
+});
+
 export const stockMovementSchema = z.discriminatedUnion("type", [
   // Barang masuk: quantity ditambahkan.
   z.object({
@@ -46,6 +52,8 @@ export const listStockQuerySchema = z.object({
     .enum(["true", "false"])
     .transform((v) => v === "true")
     .optional(),
+  // true = hanya yang menipis atau habis (sisa <= batas). Paket Pro.
+  low: z.literal("true").optional(),
 });
 
 export const listMovementsQuerySchema = paginationQuerySchema.extend({
@@ -55,6 +63,7 @@ export const listMovementsQuerySchema = paginationQuerySchema.extend({
 });
 
 export type StockTrackingInput = z.infer<typeof stockTrackingSchema>;
+export type StockThresholdInput = z.infer<typeof stockThresholdSchema>;
 export type StockMovementInput = z.infer<typeof stockMovementSchema>;
 export type ListStockQuery = z.infer<typeof listStockQuerySchema>;
 export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;

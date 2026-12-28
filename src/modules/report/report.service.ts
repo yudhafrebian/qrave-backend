@@ -255,3 +255,48 @@ export const getOutletComparison = async (businessId: string, query: ReportRange
     })),
   };
 };
+
+// ---------------------------------------------------------------------------
+// Mutasi stok barang jadi: awal + masuk - terjual + kembali - terbuang ± koreksi = akhir
+// ---------------------------------------------------------------------------
+
+export const getStockReport = async (outlet: OutletCtx, query: ReportRangeQuery) => {
+  const r = resolveRange(outlet, query);
+  return { range: rangeInfo(r), items: await repo.stockMutations(r) };
+};
+
+const STOCK_CSV_HEADER = [
+  "Produk",
+  "Varian",
+  "SKU",
+  "Stok Awal",
+  "Barang Masuk",
+  "Terjual",
+  "Kembali",
+  "Terbuang",
+  "Koreksi",
+  "Stok Akhir",
+];
+
+export const exportStockCsv = async (outlet: OutletCtx, query: ReportRangeQuery) => {
+  const r = resolveRange(outlet, query);
+  const lines = [
+    STOCK_CSV_HEADER,
+    ...(await repo.stockMutations(r)).map((i) => [
+      i.productName,
+      i.variantName ?? "",
+      i.sku ?? "",
+      i.opening,
+      i.restock,
+      i.sold,
+      i.returned,
+      i.waste,
+      i.correction,
+      i.closing,
+    ]),
+  ].map((cells) => cells.map(csvCell).join(","));
+  return {
+    filename: `stok-${r.from}-sd-${r.to}.csv`,
+    content: `\uFEFF${lines.join("\r\n")}\r\n`,
+  };
+};

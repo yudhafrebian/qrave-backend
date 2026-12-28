@@ -40,7 +40,7 @@ import {
   creditOnlinePayment,
   debitRefundedPayment,
 } from "../balance/balance.service";
-import { publishStockChanges, returnOrderStock } from "../stock/stock.service";
+import { publishStockEvents, returnOrderStock } from "../stock/stock.service";
 
 // Outlet yang sedang diakses (dari req.outlet).
 export type OutletRef = { id: string; businessId: string; timezone: string };
@@ -252,9 +252,9 @@ export const refundPayment = async (
       await repo.cancelOrder(tx, payment.orderId);
 
     await cancelTicketsForOrder(tx, payment.orderId);
-    const soldOut = returnStock
+    const stockEvents = returnStock
       ? await returnOrderStock(tx, outlet, payment.orderId, { userId: meta.userId, reason })
-      : [];
+      : null;
 
     await writeAudit(tx, {
       ...meta,
@@ -272,7 +272,7 @@ export const refundPayment = async (
       description: reason,
     });
     return {
-      soldOut,
+      stockEvents,
       response: {
         payment: refunded,
         order: { id: payment.orderId, status: "CANCELLED" },
@@ -282,7 +282,7 @@ export const refundPayment = async (
 
   // Setelah commit: layar dapur menghapus tiket yang di-refund.
   await publishOrderTickets(outlet.id, result.response.order.id);
-  publishStockChanges(outlet.id, result.soldOut);
+  if (result.stockEvents) await publishStockEvents(outlet, result.stockEvents);
   return result.response;
 };
 
@@ -365,13 +365,13 @@ export const createCashRefund = async (
 
     if (remaining.length === 0) await cancelTicketsForOrder(tx, orderId);
     else await cancelTicketItemsForOrderItems(tx, orderId, [...targetIds]);
-    const soldOut = input.returnStock
+    const stockEvents = input.returnStock
       ? await returnOrderStock(tx, outlet, orderId, {
           itemIds: [...targetIds],
           userId: meta.userId,
           reason: input.reason,
         })
-      : [];
+      : null;
 
     await writeAudit(tx, {
       ...meta,
@@ -407,14 +407,14 @@ export const createCashRefund = async (
       order: updated,
     };
     await saveIdempotentResponse(tx, idem, response);
-    return { response, soldOut };
+    return { response, stockEvents };
   });
   if ("replay" in result) return result.replay!;
 
   // Setelah commit: layar dapur menghapus item / tiket yang batal,
   // layar kasir lain memperbarui tanda "perlu ditindaklanjuti".
   const { response } = result;
-  publishStockChanges(outlet.id, result.soldOut);
+  if (result.stockEvents) await publishStockEvents(outlet, result.stockEvents);
   await publishOrderTickets(outlet.id, orderId);
   emitToCashier(outlet.id, "cashier:order-refunded", {
     orderId,

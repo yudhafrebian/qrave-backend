@@ -9,20 +9,35 @@ import {
   saveIdempotentResponse,
   type Idempotency,
 } from "../../lib/idempotency";
+import { logger } from "../../lib/logger";
 import { paginated } from "../../lib/pagination";
 import { isSoldOut } from "../../lib/sold-out";
 import { publishSoldOut, type SoldOutChange } from "../catalog/catalog.service";
+import { getEntitlement } from "../plan/plan.service";
+import { emitToCashier } from "../../realtime/socket";
 import * as repo from "./stock.repository";
 import type { StockRow, StockTarget } from "./stock.repository";
 import type {
   ListMovementsQuery,
   ListStockQuery,
   StockMovementInput,
+  StockThresholdInput,
   StockTrackingInput,
 } from "./stock.schema";
 
 type Tx = Prisma.TransactionClient;
 export type StockOutlet = { id: string; businessId: string; timezone: string };
+
+// Akibat perubahan stok yang perlu diberitahukan ke layar kasir SETELAH commit.
+export type StockEvents = {
+  soldOut: SoldOutChange[];
+  low: (StockTarget & { stockQty: number; lowStockThreshold: number })[];
+};
+
+const noEvents = (): StockEvents => ({ soldOut: [], low: [] });
+
+const isLow = (row: StockRow) =>
+  row.trackStock && row.lowStockThreshold !== null && row.stockQty <= row.lowStockThreshold;
 
 const keyOf = (t: StockTarget) => t.variantId ?? t.productId;
 
@@ -39,24 +54,34 @@ type MovementInfo = {
   reason?: string | undefined;
 };
 
-// Baris harus sudah dikunci (lockStockRows). Mengembalikan perubahan status habis,
-// untuk dikirim ke layar kasir SETELAH commit (publishStockChanges).
+// Baris harus sudah dikunci (lockStockRows). Mengembalikan status habis yang berubah
+// dan barang yang baru melewati batas menipis, untuk publishStockEvents SETELAH commit.
 const applyChanges = async (tx: Tx, outlet: StockOutlet, changes: Change[]) => {
-  const soldOut: SoldOutChange[] = [];
+  const events = noEvents();
   for (const { row, delta } of changes) {
     const after = { ...row, stockQty: row.stockQty + delta };
     await repo.updateStockRow(tx, row, { stockQty: after.stockQty });
     const now = isSoldOut(after, outlet.timezone);
     if (now !== isSoldOut(row, outlet.timezone)) {
-      soldOut.push({
+      events.soldOut.push({
         productId: row.productId,
         variantId: row.variantId,
         soldOut: now,
         soldOutDate: row.soldOutDate,
       });
     }
+    // Hanya saat turun melewati batas, supaya tidak berulang di setiap order berikutnya.
+    // Langsung 0 → sudah diberitahukan lewat status habis.
+    if (after.stockQty > 0 && isLow(after) && !isLow(row)) {
+      events.low.push({
+        productId: row.productId,
+        variantId: row.variantId,
+        stockQty: after.stockQty,
+        lowStockThreshold: row.lowStockThreshold!,
+      });
+    }
   }
-  return soldOut;
+  return events;
 };
 
 const recordChanges = (tx: Tx, outletId: string, changes: Change[], info: MovementInfo) =>
@@ -75,8 +100,27 @@ const recordChanges = (tx: Tx, outletId: string, changes: Change[], info: Moveme
     })),
   );
 
-export const publishStockChanges = (outletId: string, changes: SoldOutChange[]) =>
-  changes.forEach((c) => publishSoldOut(outletId, c));
+// Panggil SETELAH commit. Gagal memberi tahu tidak boleh menggagalkan order yang sudah tersimpan.
+export const publishStockEvents = async (
+  outlet: { id: string; businessId: string },
+  events: StockEvents,
+) => {
+  events.soldOut.forEach((c) => publishSoldOut(outlet.id, c));
+  if (events.low.length === 0) return;
+  try {
+    if (!(await hasStockInsights(outlet.businessId))) return;
+    for (const item of events.low) {
+      emitToCashier(outlet.id, "stock:low", { ...item, ...(await repo.findItemNames(item)) });
+    }
+  } catch (err) {
+    logger.warn({ err, outletId: outlet.id }, "stock: gagal mengirim peringatan stok menipis");
+  }
+};
+
+// Peringatan menipis & laporan stok ikut fitur laporan lanjutan (Pro). Setelah turun paket,
+// batas yang sudah diatur tetap tersimpan tapi tidak dipakai.
+const hasStockInsights = async (businessId: string) =>
+  (await getEntitlement(prisma, businessId)).features.advancedReports;
 
 // ---------------------------------------------------------------------------
 // Dipakai modul order & payment (di dalam transaksi mereka)
@@ -88,7 +132,7 @@ export type StockReservation = {
   // Per baris (urutan sama dengan input): jumlah yang dipotong, 0 = stok tidak dihitung.
   held: number[];
   changes: Change[];
-  soldOut: SoldOutChange[];
+  events: StockEvents;
 };
 
 // Potong stok untuk baris order baru. Dipanggil SEBELUM order disimpan; setelah ada id-nya,
@@ -100,7 +144,7 @@ export const reserveStock = async (
   lines: OrderLine[],
 ): Promise<StockReservation> => {
   const tracked = lines.filter((l) => l.trackStock);
-  if (tracked.length === 0) return { held: lines.map(() => 0), changes: [], soldOut: [] };
+  if (tracked.length === 0) return { held: lines.map(() => 0), changes: [], events: noEvents() };
 
   const rows = new Map(
     (await repo.lockStockRows(tx, outlet.id, tracked))
@@ -127,7 +171,7 @@ export const reserveStock = async (
   return {
     held: lines.map((l) => (rows.has(keyOf(l)) ? l.quantity : 0)),
     changes,
-    soldOut: await applyChanges(tx, outlet, changes),
+    events: await applyChanges(tx, outlet, changes),
   };
 };
 
@@ -149,9 +193,9 @@ export const returnOrderStock = async (
   outlet: StockOutlet,
   orderId: string,
   options: { itemIds?: string[]; userId?: string | undefined; reason?: string | undefined } = {},
-): Promise<SoldOutChange[]> => {
+): Promise<StockEvents> => {
   const items = await repo.findHeldItems(tx, orderId, options.itemIds);
-  if (items.length === 0) return [];
+  if (items.length === 0) return noEvents();
   await repo.clearHeldItems(tx, items.map((i) => i.id));
 
   const totals = new Map<string, StockTarget & { quantity: number }>();
@@ -165,16 +209,16 @@ export const returnOrderStock = async (
   const rows = (await repo.lockStockRows(tx, outlet.id, [...totals.values()])).filter(
     (r) => r.trackStock,
   );
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return noEvents();
   const changes = rows.map((row) => ({ row, delta: totals.get(keyOf(row))!.quantity }));
-  const soldOut = await applyChanges(tx, outlet, changes);
+  const events = await applyChanges(tx, outlet, changes);
   await recordChanges(tx, outlet.id, changes, {
     type: "RETURN",
     orderId,
     userId: options.userId,
     reason: options.reason,
   });
-  return soldOut;
+  return events;
 };
 
 // ---------------------------------------------------------------------------
@@ -272,6 +316,33 @@ export const setStockTracking = async (
   return data;
 };
 
+// Pro (requireFeature di route). Boleh diatur sebelum pelacakan dinyalakan.
+export const setStockThreshold = (
+  outlet: StockOutlet,
+  input: StockThresholdInput,
+  meta: AuditMeta,
+) =>
+  prisma.$transaction(async (tx) => {
+    const row = await lockTarget(tx, outlet.id, input);
+    const after = { ...row, lowStockThreshold: input.lowStockThreshold };
+    await repo.updateStockRow(tx, row, { lowStockThreshold: input.lowStockThreshold });
+    await writeAudit(tx, {
+      ...meta,
+      action: "stock.set-threshold",
+      entity: row.variantId ? "OutletProductVariant" : "OutletProduct",
+      entityId: row.id,
+      businessId: outlet.businessId,
+      outletId: outlet.id,
+      oldValues: { lowStockThreshold: row.lowStockThreshold },
+      newValues: { lowStockThreshold: input.lowStockThreshold },
+    });
+    return {
+      ...toStock(after, outlet.timezone),
+      lowStockThreshold: after.lowStockThreshold,
+      lowStock: isLow(after),
+    };
+  });
+
 const deltaFor = (input: StockMovementInput, current: number) => {
   if (input.type === "RESTOCK") return input.quantity;
   if (input.type === "CORRECTION") return input.quantity - current;
@@ -299,7 +370,7 @@ export const recordStockMovement = async (
 
   const result = await prisma.$transaction(async (tx) => {
     const replay = await claimIdempotencyKey<StockState>(tx, idem);
-    if (replay) return { data: replay, soldOut: [] };
+    if (replay) return { data: replay, events: noEvents() };
     const row = await lockTarget(tx, outlet.id, input);
     if (!row.trackStock) {
       throw new HttpError(
@@ -310,7 +381,7 @@ export const recordStockMovement = async (
       );
     }
     const change = { row, delta: deltaFor(input, row.stockQty) };
-    const soldOut = await applyChanges(tx, outlet, [change]);
+    const events = await applyChanges(tx, outlet, [change]);
     await recordChanges(tx, outlet.id, [change], {
       type: input.type,
       userId: meta.userId,
@@ -330,37 +401,53 @@ export const recordStockMovement = async (
     });
     const data = toStock(after, outlet.timezone);
     await saveIdempotentResponse(tx, idem, data);
-    return { data, soldOut };
+    return { data, events };
   });
-  publishStockChanges(outlet.id, result.soldOut);
+  await publishStockEvents(outlet, result.events);
   return result.data;
 };
 
 // Satu baris per hal yang bisa dihitung: produk tanpa varian, atau tiap varian.
 export const listStock = async (outlet: StockOutlet, query: ListStockQuery) => {
-  const products = await repo.findOutletStock(outlet.businessId, outlet.id);
+  const [products, insights] = await Promise.all([
+    repo.findOutletStock(outlet.businessId, outlet.id),
+    hasStockInsights(outlet.businessId),
+  ]);
+  if (query.low && !insights) {
+    throw new HttpError(
+      403,
+      "plan_feature_unavailable",
+      { feature: ["advancedReports"] },
+      "This feature is not available on your plan",
+    );
+  }
+  const lowInfo = (row: StockRow) => ({
+    lowStockThreshold: insights ? row.lowStockThreshold : null,
+    lowStock: insights && isLow(row),
+  });
   const rows = products.flatMap((p) => {
     const product = p.outletPrices[0]!;
     if (p._count.variants === 0) {
+      const row = { ...product, productId: p.id, variantId: null };
       return [
         {
           productName: p.name,
           variantName: null as string | null,
           sku: p.sku,
-          ...toStock({ ...product, productId: p.id, variantId: null }, outlet.timezone),
+          ...toStock(row, outlet.timezone),
+          ...lowInfo(row),
         },
       ];
     }
     return p.variants.map((v) => {
-      const state = toStock(
-        { ...v.outletPrices[0]!, productId: p.id, variantId: v.id },
-        outlet.timezone,
-      );
+      const row = { ...v.outletPrices[0]!, productId: p.id, variantId: v.id };
+      const state = toStock(row, outlet.timezone);
       return {
         productName: p.name,
         variantName: v.name as string | null,
         sku: v.sku,
         ...state,
+        ...lowInfo(row),
         // Produk ditandai habis hari ini → semua variannya ikut habis (sama seperti menu).
         soldOut:
           state.soldOut ||
@@ -368,7 +455,11 @@ export const listStock = async (outlet: StockOutlet, query: ListStockQuery) => {
       };
     });
   });
-  return query.tracked === undefined ? rows : rows.filter((r) => r.trackStock === query.tracked);
+  return rows.filter(
+    (r) =>
+      (query.tracked === undefined || r.trackStock === query.tracked) &&
+      (!query.low || r.lowStock),
+  );
 };
 
 export const listStockMovements = async (outletId: string, query: ListMovementsQuery) => {

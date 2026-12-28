@@ -28,6 +28,8 @@ const advanced = [...o, requireFeature("advancedReports")];
 outletReportRouter.get("/:outletId/reports/hourly", ...advanced, controller.GetHourlySales);
 outletReportRouter.get("/:outletId/reports/categories", ...advanced, controller.GetCategorySales);
 outletReportRouter.get("/:outletId/reports/orders.csv", ...advanced, controller.ExportOrdersCsv);
+outletReportRouter.get("/:outletId/reports/stock", ...advanced, controller.GetStockReport);
+outletReportRouter.get("/:outletId/reports/stock.csv", ...advanced, controller.ExportStockCsv);
 
 // Di-mount di /businesses. Perbandingan antar outlet: owner/admin business, Pro.
 export const businessReportRouter = Router();

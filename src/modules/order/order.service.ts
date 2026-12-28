@@ -62,12 +62,12 @@ import {
   syncPendingOnlinePayments,
 } from "../payment/payment.service";
 import {
-  publishStockChanges,
+  publishStockEvents,
   recordSale,
   reserveStock,
   returnOrderStock,
+  type StockEvents,
 } from "../stock/stock.service";
-import type { SoldOutChange } from "../catalog/catalog.service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -258,7 +258,7 @@ const createOrder = async (
 ): Promise<CreatedOrder> => {
   const result = await prisma.$transaction(async (tx) => {
     const stored = await claimIdempotencyKey<CreatedOrder>(tx, idem);
-    if (stored) return { order: stored, replayed: true, soldOut: [] };
+    if (stored) return { order: stored, replayed: true, stockEvents: null };
     const { outlet } = input;
 
     // 1. Validasi item terhadap katalog yang dijual di outlet.
@@ -343,13 +343,13 @@ const createOrder = async (
       },
     });
     await saveIdempotentResponse(tx, idem, order);
-    return { order, replayed: false, soldOut: stock.soldOut };
+    return { order, replayed: false, stockEvents: stock.events };
   });
 
   // Request ulang: tiket sudah dikirim saat request pertama.
   if (result.replayed) return result.order;
   // Setelah commit: kirim tiket baru ke layar dapur, dan barang yang baru saja habis ke kasir.
-  publishStockChanges(input.outlet.id, result.soldOut);
+  if (result.stockEvents) await publishStockEvents(input.outlet, result.stockEvents);
   if (result.order.status === "PLACED")
     await publishOrderTickets(input.outlet.id, result.order.id);
   return result.order;
@@ -526,7 +526,7 @@ export const cancelOrder = async (
   actor: { meta: AuditMeta; canManage: boolean },
 ) => {
   let closedOnline: { id: string; provider: string | null }[] = [];
-  let soldOut: SoldOutChange[] = [];
+  let stockEvents: StockEvents | null = null;
   const cancelled = await prisma.$transaction(async (tx) => {
     await repo.lockOrder(tx, orderId);
     const order = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
@@ -552,7 +552,7 @@ export const cancelOrder = async (
 
     await setStatus(tx, orderId, order.status, "CANCELLED");
     await cancelTicketsForOrder(tx, orderId);
-    soldOut = await returnOrderStock(tx, outlet, orderId, {
+    stockEvents = await returnOrderStock(tx, outlet, orderId, {
       userId: actor.meta.userId,
       reason,
     });
@@ -573,7 +573,7 @@ export const cancelOrder = async (
 
   // Setelah commit: layar dapur menghapus tiket yang dibatalkan.
   await publishOrderTickets(outlet.id, orderId);
-  publishStockChanges(outlet.id, soldOut);
+  if (stockEvents) await publishStockEvents(outlet, stockEvents);
   await cancelAtGateway(closedOnline);
   return cancelled;
 };
@@ -596,7 +596,7 @@ export const cancelAbandonedOrders = async (now = new Date()) => {
     try {
       // Webhook bisa terlambat / hilang: tanya gateway dulu, jangan batalkan yang sudah dibayar.
       await syncPendingOnlinePayments(orderId);
-      const soldOut = await prisma.$transaction(async (tx) => {
+      const stockEvents = await prisma.$transaction(async (tx) => {
         await repo.lockOrder(tx, orderId);
         // Dibaca ulang setelah lock: bisa saja baru dibayar, ditambah item, atau membuka
         // checkout. Checkout yang statusnya belum pasti juga ditunda ke putaran berikutnya.
@@ -617,9 +617,9 @@ export const cancelAbandonedOrders = async (now = new Date()) => {
         });
         return changes;
       });
-      if (!soldOut) continue;
+      if (!stockEvents) continue;
       cancelled++;
-      publishStockChanges(outlet.id, soldOut);
+      await publishStockEvents(outlet, stockEvents);
       emitToCashier(outlet.id, "cashier:order-updated", { orderId, total, needsAttention: false });
     } catch (err) {
       logger.error({ err, orderId }, "order: gagal membatalkan order yang ditinggal");
@@ -666,7 +666,7 @@ export const voidUnpaidItems = async (
   meta: AuditMeta,
 ) => {
   let closedOnline: { id: string; provider: string | null }[] = [];
-  let soldOut: SoldOutChange[] = [];
+  let stockEvents: StockEvents | null = null;
   const order = await prisma.$transaction(async (tx) => {
     await repo.lockOrder(tx, orderId);
     const order = ensureFound(await repo.findOrderForVoid(tx, outlet.id, orderId));
@@ -703,7 +703,7 @@ export const voidUnpaidItems = async (
       total: priced.total,
     });
     await cancelTicketItemsForOrderItems(tx, orderId, input.itemIds);
-    soldOut = await returnOrderStock(tx, outlet, orderId, {
+    stockEvents = await returnOrderStock(tx, outlet, orderId, {
       itemIds: input.itemIds,
       userId: meta.userId,
       reason: input.reason,
@@ -725,7 +725,7 @@ export const voidUnpaidItems = async (
   });
 
   // Setelah commit: dapur menghapus item batal, layar kasir lain memperbarui order.
-  publishStockChanges(outlet.id, soldOut);
+  if (stockEvents) await publishStockEvents(outlet, stockEvents);
   await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(closedOnline);
   emitToCashier(outlet.id, "cashier:order-updated", {
@@ -812,12 +812,12 @@ export const addOrderItems = async (
     });
     const detail = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
     await saveIdempotentResponse(tx, idem, detail);
-    return { detail, soldOut: stock.soldOut };
+    return { detail, stockEvents: stock.events };
   });
   if ("replay" in result) return result.replay!;
 
   const order = result.detail;
-  publishStockChanges(outlet.id, result.soldOut);
+  await publishStockEvents(outlet, result.stockEvents);
   await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(closedOnline);
   emitToCashier(outlet.id, "cashier:order-updated", {
