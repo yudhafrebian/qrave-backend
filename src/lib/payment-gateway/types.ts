@@ -25,6 +25,7 @@ export type CheckoutInput = {
   itemName: string;
   startAt: Date;
   expiryMinutes: number;
+  merchantId?: string | null; // merchant penerima dana; kosong = akun Qrave sendiri
 };
 
 export type CheckoutResult = {
@@ -43,10 +44,13 @@ export interface PaymentGateway {
   // Disimpan di kolom `provider`, juga nama di URL webhook (/webhooks/<name>).
   readonly name: string;
   isConfigured(): boolean;
+  // true = pembayaran order wajib atas nama merchant milik restoran, bukan akun Qrave.
+  readonly requiresOrderMerchant?: boolean;
 
   createCheckout(input: CheckoutInput): Promise<CheckoutResult>;
   // null = transaksi belum ada di gateway (pembeli belum memilih metode bayar).
-  getStatus(reference: string): Promise<GatewayTransaction | null>;
+  // merchantId harus sama dengan saat checkout dibuat.
+  getStatus(reference: string, merchantId?: string | null): Promise<GatewayTransaction | null>;
   // Batalkan transaksi yang masih pending. Tidak ada transaksi → diam saja.
   cancel(reference: string): Promise<void>;
 

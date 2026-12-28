@@ -248,3 +248,77 @@ export const salesByOutlet = (businessId: string, from: string, to: string) =>
     WHERE ot."businessId" = ${businessId}::uuid
     GROUP BY ot."id"
     ORDER BY 7 DESC, ot."name"`;
+
+// ---------------------------------------------------------------------------
+// Mutasi stok per barang
+// ---------------------------------------------------------------------------
+
+export type StockReportRow = {
+  productId: string;
+  variantId: string | null;
+  productName: string;
+  variantName: string | null;
+  sku: string | null;
+  restock: number;
+  sold: number;
+  returned: number;
+  waste: number;
+  correction: number;
+  opening: number;
+  closing: number;
+};
+
+// Dihitung mundur dari sisa stok sekarang: stok akhir = sekarang - perubahan setelah rentang,
+// stok awal = akhir - perubahan di dalam rentang. Riwayat sebelum rentang tidak perlu dibaca.
+// Satu statement = satu snapshot, jadi sisa stok dan riwayatnya selalu cocok.
+// Yang tampil: barang yang dilacak, atau yang punya perubahan di rentang ini.
+export const stockMutations = (r: ReportRange) => {
+  const at = Prisma.sql`m."createdAt"`;
+  const within = (type: string) =>
+    Prisma.sql`COALESCE(SUM(m."quantity") FILTER (WHERE m."type" = ${type}::"StockMovementType" AND ${inRange(at, r)}), 0)::int`;
+  return prisma.$queryRaw<StockReportRow[]>`
+    WITH moves AS (
+      SELECT m."productId", m."variantId",
+             ${within("RESTOCK")} AS "restock",
+             ${within("SALE")} AS "sale",
+             ${within("RETURN")} AS "returned",
+             ${within("WASTE")} AS "waste",
+             ${within("CORRECTION")} AS "correction",
+             COALESCE(SUM(m."quantity") FILTER (WHERE ${inRange(at, r)}), 0)::int AS "net",
+             COUNT(*) FILTER (WHERE ${inRange(at, r)}) AS "count",
+             SUM(m."quantity")::int AS "sinceStart"
+      FROM "StockMovement" m
+      WHERE m."outletId" = ${r.outletId}::uuid
+        AND ${at} >= ((${r.from}::date)::timestamp AT TIME ZONE ${r.timezone}) AT TIME ZONE 'UTC'
+      GROUP BY 1, 2
+    ), items AS (
+      SELECT op."productId", NULL::uuid AS "variantId", op."stockQty",
+             op."trackStock" AND NOT EXISTS (
+               SELECT 1 FROM "ProductVariant" x WHERE x."productId" = op."productId" AND x."active"
+             ) AS "tracked"
+      FROM "OutletProduct" op
+      WHERE op."outletId" = ${r.outletId}::uuid
+      UNION ALL
+      SELECT v."productId", ov."variantId", ov."stockQty", ov."trackStock"
+      FROM "OutletProductVariant" ov
+      JOIN "ProductVariant" v ON v."id" = ov."variantId"
+      WHERE ov."outletId" = ${r.outletId}::uuid
+    )
+    SELECT i."productId", i."variantId",
+           p."name" AS "productName", v."name" AS "variantName",
+           CASE WHEN i."variantId" IS NULL THEN p."sku" ELSE v."sku" END AS "sku",
+           i."stockQty" - COALESCE(m."sinceStart", 0) AS "opening",
+           COALESCE(m."restock", 0) AS "restock",
+           -COALESCE(m."sale", 0) AS "sold",
+           COALESCE(m."returned", 0) AS "returned",
+           -COALESCE(m."waste", 0) AS "waste",
+           COALESCE(m."correction", 0) AS "correction",
+           i."stockQty" - COALESCE(m."sinceStart", 0) + COALESCE(m."net", 0) AS "closing"
+    FROM items i
+    JOIN "Product" p ON p."id" = i."productId"
+    LEFT JOIN "ProductVariant" v ON v."id" = i."variantId"
+    LEFT JOIN moves m
+      ON m."productId" = i."productId" AND m."variantId" IS NOT DISTINCT FROM i."variantId"
+    WHERE i."tracked" OR m."count" > 0
+    ORDER BY p."name", v."sortOrder", v."name", i."productId"`;
+};

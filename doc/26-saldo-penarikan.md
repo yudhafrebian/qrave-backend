@@ -6,7 +6,7 @@ Uang pembayaran online masuk ke akun payment gateway milik Qrave (lihat [25 · P
 
 | Hal | Aturan |
 |---|---|
-| Sumber saldo | Hanya pembayaran **online** yang lunas. Tunai dan pembayaran manual di kasir tidak pernah masuk saldo |
+| Sumber saldo | Hanya pembayaran **online** yang lunas dan dananya masuk ke akun Qrave. Pembayaran atas nama mitra Piti (`Payment.gatewayMerchantId` terisi) dicairkan Piti langsung ke restoran, jadi tidak masuk saldo. Tunai dan pembayaran manual di kasir tidak pernah masuk saldo |
 | Dua jenis saldo | `pendingBalance` (masih ditahan) dan `availableBalance` (boleh ditarik) |
 | Masa tahan | `BALANCE_HOLD_DAYS` hari (default 2), lalu dipindah oleh job settlement |
 | Pencatatan | Ledger append-only `OutletBalanceTransaction` + ringkasan `OutletBalance` (satu row per outlet) |

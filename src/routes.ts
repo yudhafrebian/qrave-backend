@@ -33,6 +33,7 @@ import { outletBankAccountRouter } from "./modules/bank-account/bank-account.rou
 import { outletWithdrawalRouter } from "./modules/withdrawal/withdrawal.routes";
 import { outletReceiptRouter } from "./modules/receipt/receipt.routes";
 import { outletShiftRouter } from "./modules/shift/shift.routes";
+import { outletStockRouter } from "./modules/stock/stock.routes";
 import { pitiSubMerchantRouter } from "./modules/piti-sub-merchant/piti-sub-merchant.routes";
 
 export const api = Router();
@@ -50,6 +51,7 @@ api.use("/businesses", businessBillingRouter);
 api.use("/businesses", businessReportRouter);
 api.use("/outlets", outletRouter);
 api.use("/outlets", outletCatalogRouter);
+api.use("/outlets", outletStockRouter);
 api.use("/outlets", outletTableRouter);
 api.use("/outlets", outletOrderRouter);
 api.use("/outlets", outletPaymentRouter);

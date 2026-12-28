@@ -261,6 +261,6 @@ describe("menu outlet", () => {
     expect(lainnya.id).toBeNull();
     expect(lainnya.products.map((p: { name: string }) => p.name)).toEqual(["Latte"]);
     expect(lainnya.products[0].price).toBeNull();
-    expect(lainnya.products[0].variants).toEqual([{ id: reg.body.data.id, name: "Regular", price: "25000", soldOut: false }]);
+    expect(lainnya.products[0].variants).toEqual([{ id: reg.body.data.id, name: "Regular", price: "25000", soldOut: false, stock: null }]);
   });
 });

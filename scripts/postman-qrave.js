@@ -29,6 +29,7 @@ const description = [
   "- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).",
   "- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.",
   "- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.",
+  "- Folder 32: stok barang jadi. Jalankan setelah folder 0-16 (memakai productId dan modifierOptionId). 11-14 butuh paket PRO (folder 24).",
   "- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.",
   "- Folder 30: isi `pitiWebhookSecret` (whsec_..., Current value saja, JANGAN di-share/commit), sama dengan PITI_WEBHOOK_SECRET di server. Server tanpa PITI_SECRET_KEY atau PITI_WEBHOOK_SECRET menjawab 503.",
   "- Folder 31: onboarding sub-merchant Piti LIVE. Jangan jalankan Create dengan data contoh: request ini membuat merchant sungguhan di akun induk Piti. Perlu akun Multi-Merchant aktif, migrasi terbaru, login OWNER, dan data mitra sebenarnya.",
@@ -103,6 +104,7 @@ const variables = [
   ["bankAccountId", ""],
   ["withdrawalId", ""],
   ["soldOutOrderId", ""],
+  ["stockOrderId", ""],
   ["soldOutPaymentId", ""],
   ["refundItemId", ""],
 ].map(([key, value]) => ({ key, value }));
@@ -1640,6 +1642,10 @@ const folders = (req) => {
           description: "Pilih file di Postman, isi pitiDocumentKind sesuai jenis dokumen. Maksimal 5 MB (akta maksimal 15 MB). Qrave meneruskan bytes mentah ke Piti dengan kind di query dan nama file di X-Filename.",
           code: 201,
         }),
+        r("5b. Kirim tautan swafoto (perorangan)", "POST", `${B}/piti/sub-merchants/{{subMerchantId}}/verification/selfie-link`, {
+          body: { email: "{{partnerOwnerEmail}}" },
+          description: "Hanya untuk business_type individual. Piti mengirim email berisi tautan kamera (7 hari, sekali pakai) ke pemilik mitra. Swafoto tidak bisa di-upload sebagai file.",
+        }),
         r("6. Submit verifikasi ke Piti", "POST", `${B}/piti/sub-merchants/{{subMerchantId}}/submit`, {
           body: { consent: true },
           description: "Body default {consent:true}. Jika Piti membalas terms_required, tambahkan acceptTerms sesuai versi terms Piti; sertakan ownerEmail bila Piti meminta email pemilik untuk konfirmasi terms.",
@@ -1655,6 +1661,77 @@ const folders = (req) => {
           description: "Untuk mitra perusahaan yang belum menandatangani PKS. Tautan baru berlaku 30 hari; tautan lama tidak berlaku. Kosongkan body untuk memakai penanda tangan yang sama.",
         }),
         r("10. Daftar pengajuan", "GET", `${B}/piti/sub-merchants`),
+      ],
+    },
+    {
+      name: "32. Stok Barang Jadi",
+      description:
+        "Stok per outlet untuk barang satuan (mis. minuman botol). Berkurang saat order dibuat, kembali saat order batal / item dihapus. Semua staf melihat; MANAGER ke atas mengubah. Produk bervarian: sertakan `variantId`.",
+      item: [
+        login("1. Login Owner", "ownerEmail", "ownerPassword"),
+        r("2. Mulai Lacak Stok", "PUT", `${O}/stock/tracking`, {
+          body: { productId: "{{productId}}", trackStock: true, quantity: 1 },
+          description: "`quantity` = stok awal, wajib saat trackStock true.",
+          test: ["pm.test('stok 1', () => pm.expect(pm.response.json().data.stockQty).to.eql(1));"],
+        }),
+        r("3. Barang Masuk (Restock)", "POST", `${O}/stock/movements`, {
+          body: { type: "RESTOCK", productId: "{{productId}}", quantity: 2, reason: "Kiriman supplier" },
+          code: 201,
+          description: "`Idempotency-Key` disarankan, supaya kirim ulang tidak menambah dua kali.",
+          test: ["pm.test('stok 3', () => pm.expect(pm.response.json().data.stockQty).to.eql(3));"],
+        }),
+        r("4. Rusak / Terbuang", "POST", `${O}/stock/movements`, {
+          body: { type: "WASTE", productId: "{{productId}}", quantity: 1, reason: "Botol pecah" },
+          code: 201,
+          test: ["pm.test('stok 2', () => pm.expect(pm.response.json().data.stockQty).to.eql(2));"],
+        }),
+        r("5. Koreksi Hitung Fisik", "POST", `${O}/stock/movements`, {
+          body: { type: "CORRECTION", productId: "{{productId}}", quantity: 1, reason: "Stok opname" },
+          code: 201,
+          description: "`quantity` = sisa stok yang benar, bukan selisihnya.",
+          test: ["pm.test('stok 1', () => pm.expect(pm.response.json().data.stockQty).to.eql(1));"],
+        }),
+        r("6. Pesan Melebihi Stok (400)", "POST", `${O}/orders`, {
+          body: { orderType: "TAKEAWAY", items: [{ productId: "{{productId}}", quantity: 2, modifierOptionIds: ["{{modifierOptionId}}"] }] },
+          code: 400,
+          test: ["pm.test('insufficient_stock', () => pm.expect(pm.response.json().error.fields['items.0.productId']).to.eql(['insufficient_stock:1']));"],
+        }),
+        r("7. Pesan Sisa Terakhir", "POST", `${O}/orders`, {
+          body: { orderType: "TAKEAWAY", items: [{ productId: "{{productId}}", quantity: 1, modifierOptionIds: ["{{modifierOptionId}}"] }] },
+          code: 201,
+          test: [save("stockOrderId")],
+        }),
+        r("8. Daftar Stok (Habis)", "GET", `${O}/stock?tracked=true`, {
+          test: ["pm.test('habis', () => pm.expect(pm.response.json().data[0].soldOut).to.eql(true));"],
+        }),
+        r("9. Batalkan Order (Stok Kembali)", "POST", `${O}/orders/{{stockOrderId}}/cancel`, {
+          body: { reason: "Uji stok" },
+        }),
+        r("10. Riwayat Stok", "GET", `${O}/stock/movements?productId={{productId}}`, {
+          test: ["pm.test('RETURN, sisa 1', () => pm.expect(pm.response.json().data[0].balanceAfter).to.eql(1));"],
+        }),
+        r("11. Atur Batas Stok Menipis (Pro)", "PUT", `${O}/stock/threshold`, {
+          body: { productId: "{{productId}}", lowStockThreshold: 3 },
+          description: "Kasir menerima event `stock:low` saat sisa turun ke batas ini. null = hapus batas. Butuh paket PRO (folder 24).",
+          test: ["pm.test('menipis', () => pm.expect(pm.response.json().data.lowStock).to.eql(true));"],
+        }),
+        r("12. Daftar Stok Menipis (Pro)", "GET", `${O}/stock?low=true`, {
+          test: ["pm.test('1 barang', () => pm.expect(pm.response.json().data.length).to.eql(1));"],
+        }),
+        r("13. Laporan Mutasi Stok (Pro)", "GET", `${O}/reports/stock`, {
+          description: "awal + masuk - terjual + kembali - terbuang + koreksi = akhir. from/to = YYYY-MM-DD, kosong = hari ini.",
+          test: [
+            "const i = pm.response.json().data.items[0];",
+            "pm.test('cocok', () => pm.expect(i.opening + i.restock - i.sold + i.returned - i.waste + i.correction).to.eql(i.closing));",
+          ],
+        }),
+        r("14. Ekspor CSV Stok (Pro)", "GET", `${O}/reports/stock.csv`, {
+          test: ["pm.test('text/csv', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('text/csv'));"],
+        }),
+        r("15. Berhenti Lacak Stok", "PUT", `${O}/stock/tracking`, {
+          body: { productId: "{{productId}}", trackStock: false },
+          test: ["pm.test('tidak dilacak', () => pm.expect(pm.response.json().data.stockQty).to.eql(null));"],
+        }),
       ],
     },
   ];

@@ -124,12 +124,16 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 | 409 | `conflict` | Data kembar | Nama kategori, SKU produk, nama varian, nama meja, atau kode outlet sudah dipakai (unique constraint, `fields` berisi kolomnya) |
 | 409 | `conflict` | Foto produk diubah request lain | Dua upload/hapus foto produk yang sama berjalan bersamaan. Coba lagi |
 | 422 | `invalid_image` | File bukan gambar yang didukung | Upload foto produk bukan JPEG/PNG/WebP, atau filenya rusak |
+| 409 | `stock_not_tracked` | Stok barang ini belum dilacak | Catat perubahan stok sebelum pelacakan dinyalakan |
+| 409 | `stock_already_tracked` | Stok sudah dilacak | Menyalakan pelacakan dua kali. Untuk mengubah jumlah, catat `CORRECTION` |
+| 409 | `stock_per_variant` | Produk bervarian | Stok harus dilacak per varian: kirim `variantId` |
+| 409 | `insufficient_stock` | Melebihi sisa stok | `WASTE` lebih besar dari sisa. `fields.quantity: ["maximum_<sisa>"]` |
 
 ### Order & dapur
 
 | Status | Kode | Arti | Kapan terjadi |
 |---|---|---|---|
-| 400 | `invalid_order_items` | Sebagian item tidak bisa dipesan | Buat order (QR/POS). Semua kesalahan dikumpulkan di `fields`, kunci `items.<i>.productId` / `items.<i>.variantId` / `items.<i>.modifierOptionIds`. Pesan: `not_available`, `sold_out`, `required`, `not_allowed`, `option_not_available:<id>`, `selection_out_of_range:<grup>:<min>-<max>` |
+| 400 | `invalid_order_items` | Sebagian item tidak bisa dipesan | Buat order (QR/POS). Semua kesalahan dikumpulkan di `fields`, kunci `items.<i>.productId` / `items.<i>.variantId` / `items.<i>.modifierOptionIds`. Pesan: `not_available`, `sold_out`, `insufficient_stock:<sisa>`, `required`, `not_allowed`, `option_not_available:<id>`, `selection_out_of_range:<grup>:<min>-<max>` |
 | 409 | `invalid_status_transition` | Perubahan status tidak diizinkan | Ubah status / batalkan order, ubah status tiket atau item dapur, tandai item tidak tersedia saat item sudah `READY`/`CANCELLED`. `fields.status: ["DARI->KE"]` |
 | 409 | `conflict` | Order diubah request lain di saat yang sama | Ubah status / batalkan order bersamaan. Muat ulang lalu coba lagi |
 | 409 | `order_unpaid` | Order belum lunas | Ubah status order ke `COMPLETED` sebelum ada pembayaran `PAID` |
@@ -156,7 +160,7 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 | 409 | `insufficient_drawer_cash` | Kas keluar melebihi kas sistem di laci (`fields.amount` = `maximum_<kas>`) | Kas keluar |
 | 409 | `order_not_printable` | Struk untuk order batal tanpa pembayaran; slip dapur untuk order `CANCELLED`/`PENDING_PAYMENT` (`fields.status`) | [31](31-struk-cetak.md) |
 | 409 | `order_would_be_empty` | Semua item yang tersisa akan terhapus | `void-items` untuk seluruh item; pakai cancel order |
-| 503 | `payment_gateway_unavailable` | Gateway belum dikonfigurasi | Checkout langganan, bayar online, atau webhook untuk gateway yang tidak dikenal / env-nya kosong |
+| 503 | `payment_gateway_unavailable` | Gateway belum dikonfigurasi | Checkout langganan, bayar online, atau webhook untuk gateway yang tidak dikenal / env-nya kosong. Juga bayar online lewat Piti saat business belum punya mitra `live` |
 | 502 | `payment_gateway_error` | Request ke gateway gagal | Gateway membalas error. Detail hanya di log server |
 | 401 | `invalid_signature` | Signature webhook tidak cocok | `POST /webhooks/midtrans` dan `/webhooks/doku` dengan signature salah |
 | 400 | `validation_failed` | Body webhook tidak sesuai format | Body notifikasi gateway tidak lolos validasi |

@@ -3,7 +3,7 @@ import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { notFoundError } from "../../lib/errors";
-import { isCheckoutAvailable } from "../../lib/payment-gateway";
+import { isOrderPaymentAvailable } from "../piti-sub-merchant/order-merchant";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getOutletMenu } from "../catalog/catalog.service";
 import { getEntitlement } from "../plan/plan.service";
@@ -141,8 +141,8 @@ export const getPublicTable = async (qrToken: string) => {
     },
     table: { id: table.id, name: table.name },
     // false → frontend menyembunyikan "Bayar online" dan menampilkan "Bayar di kasir".
-    // Paket punya fitur onlinePayment DAN gateway order aktif.
-    onlinePayment: features.onlinePayment && isCheckoutAvailable("order"),
+    // Paket punya fitur onlinePayment DAN gateway order aktif (Piti: business punya mitra live).
+    onlinePayment: features.onlinePayment && (await isOrderPaymentAvailable(outlet.businessId)),
     menu,
   };
 };

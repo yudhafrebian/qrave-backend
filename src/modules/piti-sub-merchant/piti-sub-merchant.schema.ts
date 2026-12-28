@@ -38,6 +38,10 @@ export const signLinkSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()).optional(),
 });
 
+export const selfieLinkSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+});
+
 export type SignLinkInput = z.infer<typeof signLinkSchema>;
 
 export type SubmitInput = z.infer<typeof submitSchema>;

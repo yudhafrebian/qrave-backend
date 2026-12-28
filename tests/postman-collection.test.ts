@@ -164,4 +164,4 @@ it("koleksi Postman lolos semua test", async () => {
   await run(col.item.filter((i: Item) => /^\d+\. /.test(i.name) && !i.name.startsWith("31. ")), "");
   console.log(`requests dijalankan: ${count}`);
   expect(failures).toEqual([]);
-});
+}, 60_000); // ratusan request dalam satu test: batas bawaan 20 detik terlalu mepet

@@ -104,6 +104,14 @@ enum OrderSource {
   POS
 }
 
+enum StockMovementType {
+  SALE // dipotong saat order dibuat / item ditambah
+  RETURN // kembali: order batal, item dihapus, atau refund dengan returnStock
+  RESTOCK // barang masuk
+  WASTE // rusak, hilang, kedaluwarsa
+  CORRECTION // hasil hitung fisik / stok awal
+}
+
 enum OrderStatus {
   PENDING_PAYMENT
   PLACED
@@ -253,18 +261,19 @@ model User {
   oauthAccounts      OAuthAccount[]
   verificationTokens VerificationToken[]
 
-  businessMemberships  BusinessMember[]
-  outletMemberships    OutletMember[]
-  createdOrders        Order[]          @relation("OrderCreatedBy")
-  recordedPayments     Payment[]        @relation("PaymentRecordedBy")
-  auditLogs            AuditLog[]
-  oneTimeCodes         OneTimeCode[]
-  requestedWithdrawals Withdrawal[]     @relation("WithdrawalRequestedBy")
-  cashRefunds          CashRefund[]     @relation("CashRefundCreatedBy")
-  discountedOrders     Order[]          @relation("OrderDiscountedBy")
-  openedShifts         CashShift[]      @relation("CashShiftOpenedBy")
-  closedShifts         CashShift[]      @relation("CashShiftClosedBy")
-  cashMovements        CashMovement[]   @relation("CashMovementCreatedBy")
+  businessMemberships     BusinessMember[]
+  outletMemberships       OutletMember[]
+  createdOrders           Order[]           @relation("OrderCreatedBy")
+  recordedPayments        Payment[]         @relation("PaymentRecordedBy")
+  auditLogs               AuditLog[]
+  oneTimeCodes            OneTimeCode[]
+  requestedWithdrawals    Withdrawal[]      @relation("WithdrawalRequestedBy")
+  cashRefunds             CashRefund[]      @relation("CashRefundCreatedBy")
+  stockMovements          StockMovement[]   @relation("StockMovementCreatedBy")
+  discountedOrders        Order[]           @relation("OrderDiscountedBy")
+  openedShifts            CashShift[]       @relation("CashShiftOpenedBy")
+  closedShifts            CashShift[]       @relation("CashShiftClosedBy")
+  cashMovements           CashMovement[]    @relation("CashMovementCreatedBy")
   createdPitiSubMerchants PitiSubMerchant[]
 
   @@index([deletionScheduledAt])
@@ -335,14 +344,14 @@ model Business {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  members        BusinessMember[]
-  outlets        Outlet[]
-  categories     Category[]
-  products       Product[]
-  modifierGroups ModifierGroup[]
-  subscriptions  Subscription[]
-  invoices       SubscriptionInvoice[]
-  auditLogs      AuditLog[]
+  members          BusinessMember[]
+  outlets          Outlet[]
+  categories       Category[]
+  products         Product[]
+  modifierGroups   ModifierGroup[]
+  subscriptions    Subscription[]
+  invoices         SubscriptionInvoice[]
+  auditLogs        AuditLog[]
   pitiSubMerchants PitiSubMerchant[]
 }
 
@@ -364,24 +373,24 @@ model BusinessMember {
 // Hanya ID/status Piti disimpan; data verifikasi dan rekening dikirim langsung
 // ke Piti dan tidak disimpan di database Qrave.
 model PitiSubMerchant {
-  id                    String   @id @default(uuid()) @db.Uuid
-  businessId            String   @db.Uuid
-  createdById           String   @db.Uuid
-  idempotencyKey        String
-  requestHash           String
-  pitiMerchantId        String   @unique
-  name                  String
-  displayName           String
-  status                String   @default("draft")
-  verificationStatus   String?
-  agreementStatus      String?
-  verificationNote     String?
-  consentAt             DateTime @default(now())
-  submittedAt           DateTime?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                 String    @id @default(uuid()) @db.Uuid
+  businessId         String    @db.Uuid
+  createdById        String    @db.Uuid
+  idempotencyKey     String
+  requestHash        String
+  pitiMerchantId     String    @unique
+  name               String
+  displayName        String
+  status             String    @default("draft")
+  verificationStatus String?
+  agreementStatus    String?
+  verificationNote   String?
+  consentAt          DateTime  @default(now())
+  submittedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business  Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
   createdBy User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@unique([businessId, idempotencyKey])
@@ -422,6 +431,7 @@ model Outlet {
   withdrawals         Withdrawal[]
   auditLogs           AuditLog[]
   counters            OutletCounter[]
+  stockMovements      StockMovement[]
 
   @@unique([businessId, code])
   @@index([businessId])
@@ -537,6 +547,7 @@ model Product {
   variants       ProductVariant[]
   modifierGroups ProductModifierGroup[]
   orderItems     OrderItem[]
+  stockMovements StockMovement[]
 
   // SKU null boleh lebih dari satu (perilaku default PostgreSQL).
   @@unique([businessId, sku])
@@ -545,15 +556,21 @@ model Product {
 }
 
 model OutletProduct {
-  id          String    @id @default(uuid()) @db.Uuid
-  outletId    String    @db.Uuid
-  productId   String    @db.Uuid
-  price       Decimal   @db.Decimal(12, 2)
-  active      Boolean   @default(true)
+  id                String    @id @default(uuid()) @db.Uuid
+  outletId          String    @db.Uuid
+  productId         String    @db.Uuid
+  price             Decimal   @db.Decimal(12, 2)
+  active            Boolean   @default(true)
   // Ditandai habis untuk tanggal bisnis ini (zona waktu outlet). Besoknya otomatis tersedia lagi.
-  soldOutDate DateTime? @db.Date
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  soldOutDate       DateTime? @db.Date
+  // Stok barang jadi. false = tidak dihitung (hanya tanda habis manual). true = berkurang saat
+  // order dibuat; 0 = habis sampai diisi lagi. Produk bervarian: stok ada di varian.
+  trackStock        Boolean   @default(false)
+  stockQty          Int       @default(0)
+  // Peringatan "stok menipis" bila sisa <= angka ini. null = tanpa peringatan.
+  lowStockThreshold Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   outlet  Outlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -574,8 +591,9 @@ model ProductVariant {
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  outletPrices OutletProductVariant[]
-  orderItems   OrderItem[]
+  outletPrices   OutletProductVariant[]
+  orderItems     OrderItem[]
+  stockMovements StockMovement[]
 
   @@unique([productId, name])
   @@index([productId])
@@ -583,15 +601,21 @@ model ProductVariant {
 
 // Harga absolut varian per outlet; menggantikan OutletProduct.price.
 model OutletProductVariant {
-  id          String    @id @default(uuid()) @db.Uuid
-  outletId    String    @db.Uuid
-  variantId   String    @db.Uuid
-  price       Decimal   @db.Decimal(12, 2)
-  active      Boolean   @default(true)
+  id                String    @id @default(uuid()) @db.Uuid
+  outletId          String    @db.Uuid
+  variantId         String    @db.Uuid
+  price             Decimal   @db.Decimal(12, 2)
+  active            Boolean   @default(true)
   // Varian ini habis untuk tanggal bisnis ini (mis. ukuran L saja). Besoknya otomatis tersedia.
-  soldOutDate DateTime? @db.Date
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  soldOutDate       DateTime? @db.Date
+  // Stok barang jadi. false = tidak dihitung (hanya tanda habis manual). true = berkurang saat
+  // order dibuat; 0 = habis sampai diisi lagi.
+  trackStock        Boolean   @default(false)
+  stockQty          Int       @default(0)
+  // Peringatan "stok menipis" bila sisa <= angka ini. null = tanpa peringatan.
+  lowStockThreshold Int?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   outlet  Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
   variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
@@ -721,6 +745,7 @@ model Order {
   payments       Payment[]
   kitchenTickets KitchenTicket[]
   cashRefunds    CashRefund[]
+  stockMovements StockMovement[]
 
   @@unique([outletId, orderNumber])
   @@index([outletId, status, createdAt])
@@ -728,6 +753,8 @@ model Order {
   @@index([outletId, createdAt])
   @@index([tableId])
   @@index([createdById])
+  // Job pembatalan order QR yang tidak dibayar.
+  @@index([status, updatedAt])
 }
 
 model OrderItem {
@@ -749,6 +776,8 @@ model OrderItem {
   unavailableAt DateTime?
   // Item dibatalkan setelah lunas dan uangnya dikembalikan tunai (lihat CashRefund).
   voidedAt      DateTime?
+  // Stok yang dipotong untuk item ini dan belum dikembalikan (0 = stok tidak dihitung).
+  stockHeld     Int       @default(0)
   cashRefundId  String?   @db.Uuid
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -847,6 +876,35 @@ model CashMovement {
   @@index([createdById])
 }
 
+// Riwayat setiap perubahan stok (append-only). balanceAfter = sisa setelah perubahan ini.
+model StockMovement {
+  id           String            @id @default(uuid()) @db.Uuid
+  outletId     String            @db.Uuid
+  productId    String            @db.Uuid
+  variantId    String?           @db.Uuid
+  type         StockMovementType
+  // Bertanda: negatif = keluar, positif = masuk.
+  quantity     Int
+  balanceAfter Int
+  reason       String?
+  orderId      String?           @db.Uuid
+  createdById  String?           @db.Uuid
+  createdAt    DateTime          @default(now())
+
+  outlet    Outlet          @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant   ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  order     Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("StockMovementCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([outletId, createdAt])
+  @@index([outletId, productId, createdAt])
+  @@index([productId])
+  @@index([variantId])
+  @@index([orderId])
+  @@index([createdById])
+}
+
 model OrderItemModifier {
   id               String  @id @default(uuid()) @db.Uuid
   orderItemId      String  @db.Uuid
@@ -926,6 +984,8 @@ model Payment {
   // Informasi dari payment gateway.
   provider          String?
   providerReference String?
+  // Merchant penerima dana di gateway (sub-merchant Piti). null = dana masuk ke akun Qrave.
+  gatewayMerchantId String?
   paidAt            DateTime?
   expiresAt         DateTime?
   notes             String?

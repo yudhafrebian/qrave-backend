@@ -43,6 +43,18 @@ export const ExportOrdersCsv = async (req: Request, res: Response) => {
   res.status(200).type("text/csv; charset=utf-8").attachment(filename).send(content);
 };
 
+export const GetStockReport = async (req: Request, res: Response) => {
+  const query = parseOrThrow(reportRangeQuerySchema, req.query);
+  const data = await service.getStockReport(req.outlet!, query);
+  res.status(200).send({ success: true, data });
+};
+
+export const ExportStockCsv = async (req: Request, res: Response) => {
+  const query = parseOrThrow(reportRangeQuerySchema, req.query);
+  const { filename, content } = await service.exportStockCsv(req.outlet!, query);
+  res.status(200).type("text/csv; charset=utf-8").attachment(filename).send(content);
+};
+
 export const GetOutletComparison = async (req: Request, res: Response) => {
   const query = parseOrThrow(reportRangeQuerySchema, req.query);
   const data = await service.getOutletComparison(req.business!.id, query);

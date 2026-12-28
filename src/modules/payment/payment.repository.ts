@@ -89,6 +89,7 @@ export const findPaymentById = (db: Db, paymentId: string) =>
       status: true,
       amount: true,
       provider: true,
+      gatewayMerchantId: true,
       expiresAt: true,
       refundRequiredAt: true,
       refundedAt: true,
@@ -106,9 +107,16 @@ export const findLatestOnlinePayment = (db: Db, orderId: string) =>
       method: true,
       amount: true,
       provider: true,
+      gatewayMerchantId: true,
       expiresAt: true,
       paidAt: true,
     },
+  });
+
+export const findPendingOnlinePayments = (db: Db, orderId: string) =>
+  db.payment.findMany({
+    where: { orderId, status: "PENDING", provider: { not: null } },
+    select: { id: true, provider: true, gatewayMerchantId: true, expiresAt: true },
   });
 
 // Order dibayar / dibatalkan di kasir → checkout online yang masih PENDING ditutup.

@@ -14,6 +14,8 @@ Backend menjalankan pekerjaan berkala **di dalam proses server itu sendiri** den
 
 Karena memakai `setInterval`, job **hanya jalan di server yang hidup terus** (`npm run dev` / `npm start`). Di Vercel (serverless), job tidak pernah jalan otomatis. Lihat [Deployment](#deployment).
 
+Satu job punya **timer sendiri, tiap 5 menit** (`orderTick`, kunci `jobs:abandoned-orders`): `cancelAbandonedOrders()` di `src/modules/order/order.service.ts`. Isinya membatalkan order QR yang menahan stok tapi tidak dibayar, maksimal 200 per putaran. Job ini ikut mati bila `SETTLEMENT_INTERVAL_MINUTES=0` atau `RUN_JOBS=false`. Lihat [37](37-stok.md#order-qr-yang-ditinggal).
+
 ## Konfigurasi
 
 | Env | Default | Arti |
@@ -21,6 +23,7 @@ Karena memakai `setInterval`, job **hanya jalan di server yang hidup terus** (`n
 | `SETTLEMENT_INTERVAL_MINUTES` | `60` | Jeda antar tick, untuk **semua** job (bukan hanya settlement). `0` = job otomatis dimatikan |
 | `BALANCE_HOLD_DAYS` | `2` | Berapa hari dana pembayaran online ditahan sebelum bisa di-settle. Dipakai saat kredit dibuat, bukan oleh scheduler |
 | `RUN_JOBS` | `true` | `false` = instance ini tidak menjalankan job sama sekali |
+| `UNPAID_ORDER_EXPIRY_MINUTES` | `30` | Batas order QR yang tidak dibayar. `0` = job order tidak jalan |
 | `REDIS_URL` | – | Bila diisi, tiap tick mengambil kunci Redis dulu sehingga hanya satu instance yang menjalankan job |
 
 Lihat [02 · Konfigurasi](02-konfigurasi.md).

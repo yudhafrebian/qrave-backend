@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { env } from "../../config/env";
 import { prisma } from "../../config/prisma";
 import { HttpError, notFoundError } from "../../lib/errors";
@@ -51,11 +51,10 @@ const pitiCall = async (method: string, path: string, opts: { body?: unknown; id
       documentMimeType: opts.file?.mimetype,
       documentBytes: opts.file?.buffer.length,
     }, "piti sub-merchant: rejected request");
-    // 400/409/422 adalah kesalahan input / keadaan dari mitra (mis. terms_required,
-    // kyc_locked, agreement_not_open) → teruskan statusnya. 401/403 berarti kunci kita
+    // 400/409/413/422 adalah kesalahan input / keadaan dari mitra (mis. terms_required,
+    // kyc_locked, image_too_large) → teruskan statusnya. 401/403 berarti kunci kita
     // bermasalah, jadi diperlakukan sebagai kegagalan server.
-    const forwardStatus = res.status === 400 || res.status === 409 || res.status === 422;
-    const status = res.status === 429 ? 429 : forwardStatus ? res.status : 502;
+    const status = [400, 409, 413, 422, 429].includes(res.status) ? res.status : 502;
     throw new HttpError(
       status,
       "piti_request_rejected",
@@ -93,9 +92,9 @@ const deriveStatus = (
   merchantStatus: unknown,
   verificationStatus: unknown,
 ): string => {
-  if (verificationStatus === "rejected") return "rejected";
   if (merchantStatus === "live") return "live";
   if (merchantStatus === "suspended") return "suspended";
+  if (verificationStatus === "rejected") return "rejected";
   if (verificationStatus === "submitted" || verificationStatus === "approved") return "submitted";
   return current;
 };
@@ -163,6 +162,9 @@ const syncVerification = async (row: any, verification: unknown) => {
   if (v.status && v.status !== row.verificationStatus) data.verificationStatus = v.status;
   const note = v.reviewNote ? v.reviewNote.slice(0, 2000) : null;
   if (note !== row.verificationNote) data.verificationNote = note;
+  // Respons ini tidak membawa Merchant.status: `live`/`suspended` yang sudah tercatat dipertahankan.
+  const status = deriveStatus(row.status, row.status, v.status);
+  if (status !== row.status) data.status = status;
   if (!Object.keys(data).length) return row;
   return prisma.pitiSubMerchant.update({ where: { id: row.id }, data });
 };
@@ -177,19 +179,27 @@ export const create = async (businessId: string, userId: string, input: CreateIn
     if (previous.requestHash !== requestHash) throw new HttpError(422, "idempotency_conflict", undefined, "Idempotency-Key was already used with different data");
     return safeView(previous);
   }
-  const existing = await prisma.pitiSubMerchant.findFirst({ where: { businessId, createdById: userId, name: input.name, status: { not: "rejected" } } });
-  if (existing) throw new HttpError(409, "sub_merchant_already_exists", { name: ["already_exists"] }, "A sub-merchant with this name already exists");
-  const created = await pitiCall("POST", "/v1/merchants", {
-    idempotencyKey,
-    body: { kind: "mandiri", name: input.name, display_name: input.displayName, owner: input.owner },
-  });
-  const pitiMerchantId = created?.id ?? created?.merchant?.id;
-  if (typeof pitiMerchantId !== "string") {
-    logger.error({ response: created }, "piti sub-merchant: create response missing merchant id");
-    throw new HttpError(502, "piti_invalid_response", undefined, "Piti returned an invalid merchant response");
-  }
-  const row = await prisma.pitiSubMerchant.create({ data: { businessId, createdById: userId, idempotencyKey, requestHash, pitiMerchantId, name: input.name, displayName: input.displayName } });
-  return safeView(row);
+  // Merchant di Piti tidak bisa dihapus lewat API, jadi dua request bersamaan tidak boleh
+  // sama-sama membuatnya. Lock ini sengaja ditahan selama memanggil Piti (jarang, OWNER saja).
+  return prisma.$transaction(async (tx) => {
+    const [lock] = await tx.$queryRaw<{ ok: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended(${"piti-sub-merchant:" + businessId}, 0)) AS ok`;
+    if (!lock?.ok) throw new HttpError(409, "sub_merchant_in_progress", undefined, "Another sub-merchant request is still running");
+    // Satu mitra per business. Yang ditolak diperbaiki lalu di-submit lagi, bukan dibuat ulang.
+    const existing = await tx.pitiSubMerchant.findFirst({ where: { businessId } });
+    if (existing) throw new HttpError(409, "sub_merchant_already_exists", undefined, "This business already has a sub-merchant");
+    const created = await pitiCall("POST", "/v1/merchants", {
+      // Semua business memakai satu akun induk Piti, jadi key dibuat unik per business.
+      idempotencyKey: `${businessId}:${idempotencyKey}`,
+      body: { kind: "mandiri", name: input.name, display_name: input.displayName, owner: input.owner },
+    });
+    const pitiMerchantId = created?.id ?? created?.merchant?.id;
+    if (typeof pitiMerchantId !== "string") {
+      logger.error({ response: created }, "piti sub-merchant: create response missing merchant id");
+      throw new HttpError(502, "piti_invalid_response", undefined, "Piti returned an invalid merchant response");
+    }
+    const row = await tx.pitiSubMerchant.create({ data: { businessId, createdById: userId, idempotencyKey, requestHash, pitiMerchantId, name: input.name, displayName: input.displayName } });
+    return safeView(row);
+  }, { timeout: 30_000 });
 };
 
 export const updateVerification = async (businessId: string, id: string, body: Record<string, unknown>) => {
@@ -220,7 +230,6 @@ export const uploadDocument = async (businessId: string, id: string, file: { buf
   }
   const query = new URLSearchParams({ kind: documentType });
   const result = await pitiCall("POST", `${merchantPath(row.pitiMerchantId)}/verification/documents?${query}`, {
-    idempotencyKey: randomUUID(),
     file: { ...file, mimetype, documentType },
   });
   return withVerification(await syncVerification(row, result), result);
@@ -238,12 +247,18 @@ export const submit = async (businessId: string, id: string, input: SubmitInput)
     ...(input.acceptTerms ? { accept_terms: input.acceptTerms } : {}),
     ...(input.ownerEmail ? { owner_email: input.ownerEmail } : {}),
   };
-  const result = await pitiCall("POST", `${merchantPath(row.pitiMerchantId)}/verification/submit`, {
-    idempotencyKey: `submit-${row.id}`,
-    ...(Object.keys(pitiBody).length ? { body: pitiBody } : {}),
-  });
-  const missing = Array.isArray(result?.missing) ? result.missing : [];
-  if (missing.length) throw new HttpError(422, "piti_verification_incomplete", { missing }, "Piti requires more verification information");
+  // Tanpa Idempotency-Key: endpoint ini tidak memintanya, dan submit memang boleh diulang
+  // (menambah accept_terms, atau mengajukan lagi setelah ditolak).
+  const path = `${merchantPath(row.pitiMerchantId)}/verification`;
+  let result: any;
+  try {
+    result = await pitiCall("POST", `${path}/submit`, Object.keys(pitiBody).length ? { body: pitiBody } : {});
+  } catch (err) {
+    if (!(err instanceof HttpError) || (err.fields?.piti as string[] | undefined)?.[0] !== "kyc_incomplete") throw err;
+    // Piti hanya menyebut kekurangannya di `message`; daftar terstruktur ada di GET verification.
+    const missing = mapVerification(await pitiCall("GET", path))?.missing ?? [];
+    throw new HttpError(422, "piti_verification_incomplete", { missing }, "Piti requires more verification information");
+  }
   const v = mapVerification(result);
   const updated = await prisma.pitiSubMerchant.update({
     where: { id: row.id },
@@ -256,8 +271,8 @@ export const submit = async (businessId: string, id: string, input: SubmitInput)
   return withVerification(updated, result);
 };
 
-export const detail = async (businessId: string, id: string) => {
-  const row = await findOwned(businessId, id);
+// Ambil keadaan terbaru dari Piti lalu simpan. Dipakai GET detail dan webhook.
+const refresh = async (row: any) => {
   const [result, verification] = await Promise.all([
     pitiCall("GET", merchantPath(row.pitiMerchantId)),
     pitiCall("GET", `${merchantPath(row.pitiMerchantId)}/verification`),
@@ -275,7 +290,38 @@ export const detail = async (businessId: string, id: string) => {
       verificationNote: v ? (v.reviewNote ? v.reviewNote.slice(0, 2000) : null) : row.verificationNote,
     },
   });
-  return withVerification(updated, verification);
+  return { updated, merchant: result, verification };
+};
+
+const optionalString = (x: unknown) => (typeof x === "string" ? x : null);
+
+export const detail = async (businessId: string, id: string) => {
+  const { updated, merchant, verification } = await refresh(await findOwned(businessId, id));
+  const agreement = merchant?.agreement;
+  return {
+    ...withVerification(updated, verification),
+    nmid: optionalString(merchant?.nmid),
+    // null = tidak ada PKS (mitra perorangan, atau verifikasi belum disetujui).
+    agreement: agreement
+      ? {
+          status: optionalString(agreement.status),
+          signerEmail: optionalString(agreement.signer_email),
+          signedAt: optionalString(agreement.signed_at),
+          linkSentAt: optionalString(agreement.link_sent_at),
+          linkExpiresAt: optionalString(agreement.link_expires_at),
+        }
+      : null,
+  };
+};
+
+// Swafoto mitra perorangan hanya bisa diambil lewat kamera Piti: Piti mengirim tautan
+// sekali pakai (7 hari) ke email pemilik. Tautannya sendiri tidak pernah dikembalikan.
+export const sendSelfieLink = async (businessId: string, id: string, input: { email: string }) => {
+  const row = await findOwned(businessId, id);
+  const result = await pitiCall("POST", `${merchantPath(row.pitiMerchantId)}/verification/selfie-link`, {
+    body: { email: input.email },
+  });
+  return { email: optionalString(result?.email) ?? input.email, expiresAt: optionalString(result?.expires_at) };
 };
 
 export const resendSignLink = async (businessId: string, id: string, input: { name?: string; email?: string }) => {
@@ -297,22 +343,13 @@ export const resendSignLink = async (businessId: string, id: string, input: { na
   return safeView(updated);
 };
 
+// Untuk merchant.*, `data` adalah merchant-nya dan `data.id` = ID sub-merchant.
+// Event Piti bisa datang tidak berurutan atau berulang, jadi isinya hanya dipakai sebagai
+// pemicu; status selalu diambil ulang. Bila Piti gagal dihubungi → error → Piti mengirim ulang.
 export const applyWebhook = async (event: any) => {
-  // For merchant.* events, `data` is the merchant object and its `id` is the
-  // sub-merchant ID. `business_id` identifies the parent account, not the merchant.
   const merchantId = event?.data?.id;
   if (typeof merchantId !== "string") return;
   const row = await prisma.pitiSubMerchant.findUnique({ where: { pitiMerchantId: merchantId } });
   if (!row) return;
-  const type = String(event.type ?? "");
-  const data: Record<string, unknown> = {};
-  if (type === "merchant.verification.approved") data.verificationStatus = "approved";
-  if (type === "merchant.verification.rejected") {
-    data.verificationStatus = "rejected";
-    data.verificationNote = typeof event.data.note === "string" ? event.data.note.slice(0, 2000) : null;
-    data.status = "rejected";
-  }
-  if (type === "merchant.agreement.signed") data.agreementStatus = "signed";
-  if (type === "merchant.live") data.status = "live";
-  if (Object.keys(data).length) await prisma.pitiSubMerchant.update({ where: { id: row.id }, data });
+  await refresh(row);
 };

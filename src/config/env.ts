@@ -73,6 +73,9 @@ const schema = z.object({
   BALANCE_HOLD_DAYS: z.coerce.number().int().min(0).default(2),
   // Interval semua job berkala (settlement saldo + siklus langganan). 0 = tidak jalan otomatis.
   SETTLEMENT_INTERVAL_MINUTES: z.coerce.number().int().min(0).default(60),
+  // Order QR yang menahan stok dan tidak dibayar dibatalkan otomatis setelah X menit tanpa
+  // aktivitas (stok kembali). 0 = tidak pernah.
+  UNPAID_ORDER_EXPIRY_MINUTES: z.coerce.number().int().min(0).default(30),
   // Kunci AES-256 (32 byte, base64) untuk data sensitif mis. nomor rekening.
   // Buat: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   // HILANG = semua nomor rekening tidak bisa dibaca lagi. Simpan di password manager.

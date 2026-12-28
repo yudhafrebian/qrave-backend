@@ -227,6 +227,10 @@ Aturan sel (`csvCell`):
 - Sel yang mengandung koma, tanda kutip, atau baris baru dibungkus tanda kutip; tanda kutip di dalamnya digandakan (`Kata "enak"` → `"Kata ""enak"""`).
 - Teks yang diawali `=`, `+`, `-`, `@`, tab, atau CR diberi awalan `'` (`=HYPERLINK(1)` → `'=HYPERLINK(1)`). Ini mencegah **CSV injection**: Excel tidak menjalankannya sebagai rumus. Angka tidak diubah.
 
+### Mutasi stok
+
+`GET /outlets/:outletId/reports/stock` dan `/stock.csv`. Dijelaskan di [37 · Stok Barang Jadi](37-stok.md#laporan-mutasi-stok-pro).
+
 ### Perbandingan antar outlet
 
 `GET /businesses/:businessId/reports/outlets?from=2026-12-03&to=2026-12-03`

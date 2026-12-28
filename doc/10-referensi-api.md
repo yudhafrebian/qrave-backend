@@ -408,6 +408,7 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | PATCH | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification` | OWNER | Kirim/perbarui data verifikasi ke Piti |
 | PUT | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/payout-account` | OWNER | Kirim rekening pencairan ke Piti |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/documents` | OWNER | Upload dokumen verifikasi (multipart: file `file` + teks `kind`; 5 MB, `akta` 15 MB) |
+| POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification/selfie-link` | OWNER | Kirim tautan kamera swafoto ke email pemilik mitra perorangan (`email` wajib) |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/submit` | OWNER | Ajukan verifikasi ke Piti (`consent: true`) |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/agreement/sign-link` | OWNER | Kirim ulang tautan tanda tangan PKS mitra (`name`, `email` opsional) |
 
@@ -463,6 +464,11 @@ Semua: OWNER/ADMIN business.
 | PUT | `/outlets/:outletId/variants/:variantId/price` | MANAGER | Atur harga & aktif varian di outlet | [23](23-katalog-menu.md) |
 | PUT | `/outlets/:outletId/products/:productId/sold-out` | MANAGER/CASHIER/KITCHEN_STAFF | Tandai produk habis hari ini / tersedia lagi | [23](23-katalog-menu.md) |
 | PUT | `/outlets/:outletId/variants/:variantId/sold-out` | MANAGER/CASHIER/KITCHEN_STAFF | Tandai varian habis hari ini / tersedia lagi | [23](23-katalog-menu.md) |
+| GET | `/outlets/:outletId/stock` | MANAGER/CASHIER/KITCHEN_STAFF | Daftar sisa stok (`?tracked=true\|false`, `?low=true` khusus Pro) | [37](37-stok.md) |
+| PUT | `/outlets/:outletId/stock/tracking` | MANAGER | Mulai / berhenti melacak stok produk atau varian | [37](37-stok.md) |
+| PUT | `/outlets/:outletId/stock/threshold` | MANAGER, Pro | Atur batas stok menipis | [37](37-stok.md) |
+| GET | `/outlets/:outletId/stock/movements` | MANAGER | Riwayat stok (`page`, `pageSize`, `productId`, `variantId`, `type`) | [37](37-stok.md) |
+| POST | `/outlets/:outletId/stock/movements` | MANAGER | Barang masuk, terbuang, atau koreksi (`Idempotency-Key` didukung) | [37](37-stok.md) |
 
 ### Meja & QR
 
@@ -586,6 +592,8 @@ Di-mount **sebelum** `requireCsrfHeader`, jadi tidak butuh header `X-Requested-W
 | GET | `/outlets/:outletId/reports/hourly` | MANAGER, fitur `advancedReports` | Penjualan per jam | [27](27-laporan.md) |
 | GET | `/outlets/:outletId/reports/categories` | MANAGER, fitur `advancedReports` | Penjualan per kategori | [27](27-laporan.md) |
 | GET | `/outlets/:outletId/reports/orders.csv` | MANAGER, fitur `advancedReports` | Ekspor order ke CSV | [27](27-laporan.md) |
+| GET | `/outlets/:outletId/reports/stock` | MANAGER, Pro | Laporan mutasi stok | [37](37-stok.md#laporan-mutasi-stok-pro) |
+| GET | `/outlets/:outletId/reports/stock.csv` | MANAGER, Pro | Ekspor CSV mutasi stok | [37](37-stok.md#laporan-mutasi-stok-pro) |
 | GET | `/businesses/:businessId/reports/outlets` | OWNER/ADMIN, fitur `advancedReports` | Perbandingan antar outlet | [27](27-laporan.md) |
 
 ### Super admin

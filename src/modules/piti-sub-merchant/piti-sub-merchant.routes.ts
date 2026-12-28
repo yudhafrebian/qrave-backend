@@ -5,7 +5,7 @@ import { requireAuth } from "../../middlewares/requireAuth";
 import { loadBusinessContext, requireBusinessRole } from "../../middlewares/tenant";
 import { validateBody } from "../../middlewares/validate";
 import * as controller from "./piti-sub-merchant.controller";
-import { createSchema, payoutAccountSchema, signLinkSchema, submitSchema, verificationSchema } from "./piti-sub-merchant.schema";
+import { createSchema, payoutAccountSchema, selfieLinkSchema, signLinkSchema, submitSchema, verificationSchema } from "./piti-sub-merchant.schema";
 
 export const pitiSubMerchantRouter = Router();
 const ctx = [requireAuth, loadBusinessContext, requireBusinessRole("OWNER")];
@@ -24,6 +24,7 @@ pitiSubMerchantRouter.post("/:businessId/piti/sub-merchants", ...ctx, validateBo
 pitiSubMerchantRouter.get("/:businessId/piti/sub-merchants/:subMerchantId", ...ctx, controller.Detail);
 pitiSubMerchantRouter.get("/:businessId/piti/sub-merchants/:subMerchantId/verification", ...ctx, controller.Verification);
 pitiSubMerchantRouter.patch("/:businessId/piti/sub-merchants/:subMerchantId/verification", ...ctx, validateBody(verificationSchema), controller.UpdateVerification);
+pitiSubMerchantRouter.post("/:businessId/piti/sub-merchants/:subMerchantId/verification/selfie-link", ...ctx, validateBody(selfieLinkSchema), controller.SelfieLink);
 pitiSubMerchantRouter.put("/:businessId/piti/sub-merchants/:subMerchantId/payout-account", ...ctx, validateBody(payoutAccountSchema), controller.UpdatePayoutAccount);
 pitiSubMerchantRouter.post("/:businessId/piti/sub-merchants/:subMerchantId/documents", ...ctx, uploadDocument, controller.UploadDocument);
 pitiSubMerchantRouter.post("/:businessId/piti/sub-merchants/:subMerchantId/submit", ...ctx, validateBody(submitSchema), controller.Submit);

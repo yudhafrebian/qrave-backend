@@ -182,7 +182,7 @@ export const SetOutletVariantPrice = async (req: Request, res: Response) => {
 };
 
 export const GetOutletMenu = async (req: Request, res: Response) => {
-  ok(res, await service.getOutletMenu(outletFrom(req)));
+  ok(res, await service.getOutletMenu(outletFrom(req), { includeStock: true }));
 };
 
 export const SetOutletProductSoldOut = async (req: Request, res: Response) => {

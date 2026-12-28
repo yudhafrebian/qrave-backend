@@ -18,7 +18,7 @@ Pembayaran online (langganan paket dan order QR pelanggan) lewat **satu akun pay
 - Midtrans adalah gateway default.
 - Adapter DOKU Checkout sudah diuji di sandbox.
 - Adapter Piti diuji dengan mock sesuai dokumentasi Piti (`tests/piti.test.ts`); uji di mode test Piti sungguhan menyusul.
-- DOKU Sub Account (dana terpisah per outlet) **belum** diimplementasikan. Semua dana masuk ke akun Qrave, lalu dicatat sebagai saldo outlet. Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md).
+- DOKU Sub Account (dana terpisah per outlet) **belum** diimplementasikan. Dana Midtrans dan DOKU masuk ke akun Qrave, lalu dicatat sebagai saldo outlet; dana order lewat Piti langsung ke mitra. Lihat [26 · Saldo & Penarikan](26-saldo-penarikan.md).
 
 ## Adapter
 
@@ -51,10 +51,10 @@ Hasil `getStatus`:
 |---|---|---|
 | `getActiveGateway("subscription")` | Checkout langganan baru | `PAYMENT_GATEWAY_SUBSCRIPTION`, kosong = `PAYMENT_GATEWAY` |
 | `getActiveGateway("order")` | Checkout order QR baru | `PAYMENT_GATEWAY_ORDER`, kosong = `PAYMENT_GATEWAY`. `none` → `503 payment_gateway_unavailable` |
-| `isCheckoutAvailable("order")` | Flag `onlinePayment` di `GET /public/tables/:qrToken` | Gateway order aktif dan kredensialnya terisi |
+| `isCheckoutAvailable("order")` | Flag `onlinePayment` di `GET /public/tables/:qrToken` | Dipakai `isOrderPaymentAvailable(businessId)`: gateway order aktif, kredensial terisi, dan (Piti) business punya mitra `live` |
 | `getGateway(payment.provider)` | Sinkron status, cancel, webhook | Gateway tempat transaksi itu dibuat |
 
-Kenapa dipisah: langganan adalah uang Qrave, sedangkan order QR adalah uang restoran. Akun gateway Qrave yang didaftarkan untuk jenis usaha langganan (mis. Piti, MCC 5968) tidak dipakai untuk menampung penjualan makanan restoran. Konfigurasi yang disarankan sampai ada model dana per restoran (mis. mitra Piti):
+Kenapa dipisah: langganan adalah uang Qrave, sedangkan order QR adalah uang restoran. Akun gateway Qrave yang didaftarkan untuk jenis usaha langganan (mis. Piti, MCC 5968) tidak dipakai untuk menampung penjualan makanan restoran. Untuk `piti`, order hanya bisa dibayar online bila business punya mitra `live` (lihat [Pembayaran order atas nama mitra](#pembayaran-order-atas-nama-mitra)). Konfigurasi yang disarankan sampai alur mitra sudah dicoba dengan transaksi sungguhan:
 
 ```
 PAYMENT_GATEWAY_SUBSCRIPTION=piti
@@ -233,7 +233,7 @@ URL: `https://API_DOMAIN/api/v1/webhooks/piti`, didaftarkan di dashboard Piti (p
 - Header `LayerbeatPay-Signature: t=<unix>,v1=<hex>`. `v1` = hex HMAC-SHA256 dengan `PITI_WEBHOOK_SECRET` atas `t + "." + body mentah`. Selisih `t` dengan jam server > 5 menit → 401. Dibandingkan dengan `timingSafeEqual`.
 - `payment.*` → reference dari `data.reference`.
 - `refund.*` hanya membawa `data.payment_id` → adapter mengambil payment-nya (`GET /v1/payments/<id>`) untuk mendapat reference. Karena itu `parseNotification` boleh async.
-- `merchant.*` memperbarui status sub-merchant lokal menggunakan `data.id`; event lain (`webhook.test`, `invoice.*`) dijawab 200 dan diabaikan.
+- `merchant.*` hanya menjadi pemicu: merchant dicari lewat `data.id`, lalu statusnya diambil ulang dari API Piti (event bisa datang tidak berurutan). Bila Piti gagal dihubungi, webhook dijawab error supaya dikirim ulang; event lain (`webhook.test`, `invoice.*`) dijawab 200 dan diabaikan.
 - Piti mengirim ulang (at-least-once) sampai 9 kali; pemrosesan Qrave idempoten.
 
 Postman: folder **30. Webhook Piti** (isi `pitiWebhookSecret` di Current value saja).
@@ -246,7 +246,25 @@ Endpoint berada di [referensi API](10-referensi-api.md#business--anggota). Hanya
 
 Body pembuatan menerima `name`, `displayName`, `owner: { name, email }`, dan `consent: true`. Endpoint `PATCH verification` dan `PUT payout-account` meneruskan objek JSON ke Piti; frontend perlu mengirim field sesuai form verifikasi Piti. `GET verification` mengembalikan ringkasan kelengkapan dari Piti tanpa data pribadi: `status`, `businessType`, `missing`, `steps[]` (`key`, `title`, `complete`, `missing`, `fixNote`), `documents[]` (`id`, `kind`, `filename`, `contentType`, `size`, `source`, `createdAt`), `payoutAccount` (nomor rekening tersamar), `submittedAt`, `reviewedAt`, `reviewNote`, dan `reviewItems[]`. Semua respons tulis (`PATCH verification`, `PUT payout-account`, upload dokumen, `submit`) juga menyertakan objek `verification` yang sama. Status Qrave (`status`) diturunkan dari `Merchant.status` dan `verification_status` Piti: `draft`, `submitted` (termasuk yang verifikasinya sudah `approved` tapi belum `live`), `rejected`, `live`, atau `suspended`. `review_note` diambil dari `GET /verification`, bukan dari `GET /merchants/{id}`. Upload ke Qrave memakai multipart dengan file `file` dan field teks `kind`. Backend meneruskan bytes mentah ke Piti, `kind` sebagai query parameter, MIME di `Content-Type`, dan nama file URL-encoded di `X-Filename`. Batasnya 5 MB, kecuali dokumen `akta` sampai 15 MB. Tetapkan `business_type` di verifikasi sebelum mengunggah dokumen. `POST submit` memerlukan `{ "consent": true }` untuk konfirmasi Qrave; bila respons Piti menyatakan `terms_required`, kirim juga `acceptTerms` sesuai versi terms Piti dan `ownerEmail` bila diminta untuk pemilik merchant. `POST agreement/sign-link` mengirim ulang tautan tanda tangan PKS (berlaku 30 hari; tautan lama tidak berlaku lagi) dan opsional mengoreksi `name`/`email` penanda tangan. Qrave menyimpan waktu persetujuan, tetapi tidak menyimpan nilai form, rekening, atau dokumen.
 
-Kesalahan dari Piti diteruskan dengan kode `piti_request_rejected` dan `fields.piti` berisi kode error Piti (mis. `terms_required`, `kyc_locked`, `agreement_not_open`). Status HTTP Piti 400/409/422 diteruskan apa adanya, 429 → 429, sedangkan 401/403/5xx → 502 karena menyangkut kunci atau layanan server; bila Piti tidak terjangkau → 502 `piti_unavailable`. `submit` dengan `missing` yang belum kosong → 422 `piti_verification_incomplete` dengan `fields.missing`.
+Kesalahan dari Piti diteruskan dengan kode `piti_request_rejected` dan `fields.piti` berisi kode error Piti (mis. `terms_required`, `kyc_locked`, `agreement_not_open`). Status HTTP Piti 400/409/413/422 diteruskan apa adanya, 429 → 429, sedangkan 401/403/5xx → 502 karena menyangkut kunci atau layanan server; bila Piti tidak terjangkau → 502 `piti_unavailable`. `submit` yang ditolak Piti dengan `kyc_incomplete` → 422 `piti_verification_incomplete` dengan `fields.missing`.
+
+Swafoto mitra perorangan (`business_type: individual`) tidak bisa di-upload sebagai file. `POST verification/selfie-link` dengan `{ email }` meminta Piti mengirim tautan kamera ke pemilik mitra (berlaku 7 hari, maksimal 5 kali sehari); hasilnya `{ email, expiresAt }`. Pantau `documents` dan `missing` di `GET verification` sampai kedua foto masuk, baru `submit`. Jenis dokumen yang bisa di-upload: perorangan `ktp`, `bank_book`, `other`; perusahaan juga `npwp`, `nib`, `akta`, `akta_perubahan`, `sk_kemenkumham`. Isi `business_type` sebelum upload.
+
+`GET` detail juga mengembalikan `nmid` dan `agreement` (`status`, `signerEmail`, `signedAt`, `linkSentAt`, `linkExpiresAt`; `null` bila tidak ada PKS).
+
+**Satu mitra per business**, dipakai semua outlet-nya. Pembuatan kedua → 409 `sub_merchant_already_exists`. Mitra yang ditolak diperbaiki lalu di-`submit` lagi, bukan dibuat ulang.
+
+### Pembayaran order atas nama mitra
+
+Dengan `PAYMENT_GATEWAY_ORDER=piti`, checkout order dibuat atas nama mitra milik business (header `Piti-Merchant`). Piti mencairkan dananya langsung ke rekening mitra.
+
+- Business tanpa mitra berstatus `live` → 503 `payment_gateway_unavailable` dan `onlinePayment: false` di menu publik. Order tidak pernah jatuh ke akun Qrave.
+- ID mitra disimpan di `Payment.gatewayMerchantId` dan dipakai lagi saat cek status. `null` = dana masuk ke akun Qrave.
+- Payment dengan `gatewayMerchantId` **tidak** menambah saldo outlet dan refund-nya tidak mendebit saldo. Tidak ada penarikan lewat Qrave untuk uang ini.
+- Refund dilakukan di dashboard Piti pada mitra tersebut. Antrean NEEDS_REFUND menampilkan `gatewayMerchantId`.
+- Event refund milik mitra membawa `business_id`; adapter memakainya untuk mencari payment. Tanpa header, Piti menjawab 404.
+- Langganan tidak berubah: tetap ke akun Qrave, tanpa `Piti-Merchant`.
+- Piti tidak mengirim event saat mitra di-`suspended`. Status lokal baru berubah saat owner membuka detail; sampai saat itu checkout gagal dengan 502.
 
 Catatan: Piti mensyaratkan kunci induk live untuk satu bisnis induk. Integrasi saat ini memakai satu `PITI_SECRET_KEY` server, jadi seluruh sub-merchant yang dibuat melalui API ini berada di bawah akun induk Piti yang terkait dengan kunci tersebut.
 
@@ -318,7 +336,7 @@ Respons:
 
 ```
 1. Paket tanpa fitur onlinePayment                    → 403 plan_feature_unavailable
-2. getActiveGateway()                                 → 503 bila belum dikonfigurasi
+2. resolveOrderCheckout()                             → 503 bila belum dikonfigurasi, atau (Piti) mitra belum live
 3. Lock order. Status bukan PENDING_PAYMENT           → 409 order_not_payable
    Sudah ada Payment PAID                             → 409 order_already_paid
 4. Ada checkout PENDING yang sisa waktunya ≥ 1 menit  → kembalikan checkout itu (200, reused: true)
@@ -375,7 +393,7 @@ Dipanggil oleh webhook dan sinkron. Semua di dalam satu transaction dengan order
 | `PAID` | Sudah `PAID` | Diabaikan (duplikat) |
 | `PAID` | Nominal gateway ≠ `amount` | Dicatat di log sebagai error, tidak diubah |
 | `PAID` | Order sudah dibayar di tempat lain / bukan `PENDING_PAYMENT` | Payment `CANCELLED` + `refundRequiredAt` (antrean NEEDS_REFUND, lihat bawah) |
-| `PAID` | Normal | Payment `PAID` (+ `paidAt`, `providerReference`, `method`), kredit saldo pending outlet, order `PLACED`, tiket dapur dibuat, audit `payment.online-paid` |
+| `PAID` | Normal | Payment `PAID` (+ `paidAt`, `providerReference`, `method`), kredit saldo pending outlet (kecuali dana mitra Piti), order `PLACED`, tiket dapur dibuat, audit `payment.online-paid` |
 | `FAILED` / `EXPIRED` | `PENDING` | Payment ikut `FAILED` / `EXPIRED`. Order tetap `PENDING_PAYMENT` (bisa coba lagi atau bayar di kasir). Audit `payment.online-closed` |
 | `REFUNDED` | `PAID` | Payment `REFUNDED`, saldo outlet didebit, order `CANCELLED`, tiket dapur dibatalkan, audit `payment.online-refunded` |
 | `REFUNDED` | `CANCELLED` + `refundRequiredAt` + belum `refundedAt` | Antrean NEEDS_REFUND selesai otomatis: `refundedAt` diisi, audit `payment.needs-refund-resolved` |

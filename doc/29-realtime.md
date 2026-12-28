@@ -10,7 +10,7 @@ Layar dapur (KDS) dan layar kasir menerima perubahan secara langsung lewat **Soc
 | Masuk / keluar | `kitchen:join` / `kitchen:leave` | `cashier:join` / `cashier:leave` |
 | Siapa | Owner/admin business, semua anggota outlet | Owner/admin business, `MANAGER`/`CASHIER` outlet. `KITCHEN_STAFF` ditolak |
 | Paket | Hanya paket dengan fitur `kds` | Semua paket |
-| Event | `kitchen:ticket`, `business:suspended`, `business:closed` | `cashier:attention`, `cashier:order-refunded`, `cashier:order-updated`, `menu:sold-out`, `business:suspended`, `business:closed` |
+| Event | `kitchen:ticket`, `business:suspended`, `business:closed` | `cashier:attention`, `cashier:order-refunded`, `cashier:order-updated`, `menu:sold-out`, `stock:low`, `business:suspended`, `business:closed` |
 
 Kode ada di `src/realtime/socket.ts`. Socket.IO memakai **HTTP server yang sama** dengan Express (satu port). `src/server.ts` memanggil `initRealtime(server)` sebelum `server.listen`.
 
@@ -223,8 +223,19 @@ Dikirim saat:
 - `PUT /outlets/:outletId/products/:productId/sold-out`
 - `PUT /outlets/:outletId/variants/:variantId/sold-out`
 - Dapur menandai item tidak tersedia dan produk/variannya ikut ditandai habis
+- Stok yang dilacak menjadi 0, atau terisi lagi ([37](37-stok.md)). `soldOutDate` bisa `null` walau `soldOut: true`
 
 Lihat [23 · Katalog & Menu](23-katalog-menu.md) untuk aturan tanda habis dan [24 · Order, Kasir & Dapur](24-order-kasir-dapur.md) untuk alur dapur.
+
+### `stock:low` (room kasir, Pro)
+
+Sisa stok baru saja turun ke batas menipis atau di bawahnya. Dikirim sekali per penurunan, tidak diulang di order berikutnya. Kalau langsung 0, yang dikirim hanya `menu:sold-out`.
+
+```json
+{ "productId": "...", "variantId": null, "productName": "Teh Botol", "variantName": null, "stockQty": 5, "lowStockThreshold": 5 }
+```
+
+Lihat [37 · Stok Barang Jadi](37-stok.md).
 
 ### `business:suspended` (room dapur & kasir)
 

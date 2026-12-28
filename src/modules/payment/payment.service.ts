@@ -11,7 +11,6 @@ import {
 } from "../../lib/idempotency";
 import { logger } from "../../lib/logger";
 import {
-  getActiveGateway,
   getGateway,
   toGatewayReference,
   type GatewayStatus,
@@ -21,12 +20,14 @@ import { repriceOrder } from "../order/order.pricing";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getEntitlement } from "../plan/plan.service";
 import { resolvePublicTable } from "../table/table.service";
+import { resolveOrderCheckout } from "../piti-sub-merchant/order-merchant";
 import { emitToCashier } from "../../realtime/socket";
 import { currentShiftId, requireOpenShift } from "../shift/shift.service";
 import {
   MANUAL_METHODS,
   type CashRefundInput,
   type RecordPaymentInput,
+  type RefundPaymentInput,
 } from "./payment.schema";
 import * as repo from "./payment.repository";
 import {
@@ -39,9 +40,10 @@ import {
   creditOnlinePayment,
   debitRefundedPayment,
 } from "../balance/balance.service";
+import { publishStockEvents, returnOrderStock } from "../stock/stock.service";
 
 // Outlet yang sedang diakses (dari req.outlet).
-export type OutletRef = { id: string; businessId: string };
+export type OutletRef = { id: string; businessId: string; timezone: string };
 
 // Status order yang masih boleh dibayar.
 const PAYABLE = [
@@ -196,7 +198,7 @@ export const recordPayment = async (
 export const refundPayment = async (
   outlet: OutletRef,
   paymentId: string,
-  reason: string,
+  { reason, returnStock }: RefundPaymentInput,
   meta: AuditMeta,
 ) => {
   const result = await prisma.$transaction(async (tx) => {
@@ -250,6 +252,9 @@ export const refundPayment = async (
       await repo.cancelOrder(tx, payment.orderId);
 
     await cancelTicketsForOrder(tx, payment.orderId);
+    const stockEvents = returnStock
+      ? await returnOrderStock(tx, outlet, payment.orderId, { userId: meta.userId, reason })
+      : null;
 
     await writeAudit(tx, {
       ...meta,
@@ -259,18 +264,26 @@ export const refundPayment = async (
       businessId: outlet.businessId,
       outletId: outlet.id,
       oldValues: { status: "PAID", orderStatus: payment.order.status },
-      newValues: { status: "REFUNDED", orderStatus: "CANCELLED" },
+      newValues: {
+        status: "REFUNDED",
+        orderStatus: "CANCELLED",
+        ...(returnStock ? { returnStock } : {}),
+      },
       description: reason,
     });
     return {
-      payment: refunded,
-      order: { id: payment.orderId, status: "CANCELLED" },
+      stockEvents,
+      response: {
+        payment: refunded,
+        order: { id: payment.orderId, status: "CANCELLED" },
+      },
     };
   });
 
   // Setelah commit: layar dapur menghapus tiket yang di-refund.
-  await publishOrderTickets(outlet.id, result.order.id);
-  return result;
+  await publishOrderTickets(outlet.id, result.response.order.id);
+  if (result.stockEvents) await publishStockEvents(outlet, result.stockEvents);
+  return result.response;
 };
 
 // ---------------------------------------------------------------------------
@@ -352,6 +365,13 @@ export const createCashRefund = async (
 
     if (remaining.length === 0) await cancelTicketsForOrder(tx, orderId);
     else await cancelTicketItemsForOrderItems(tx, orderId, [...targetIds]);
+    const stockEvents = input.returnStock
+      ? await returnOrderStock(tx, outlet, orderId, {
+          itemIds: [...targetIds],
+          userId: meta.userId,
+          reason: input.reason,
+        })
+      : null;
 
     await writeAudit(tx, {
       ...meta,
@@ -366,6 +386,7 @@ export const createCashRefund = async (
         refundedAmount: updated.refundedAmount,
         amount,
         itemIds: [...targetIds],
+        ...(input.returnStock ? { returnStock: true } : {}),
       },
       description: input.reason,
     });
@@ -386,13 +407,14 @@ export const createCashRefund = async (
       order: updated,
     };
     await saveIdempotentResponse(tx, idem, response);
-    return { response };
+    return { response, stockEvents };
   });
   if ("replay" in result) return result.replay!;
 
   // Setelah commit: layar dapur menghapus item / tiket yang batal,
   // layar kasir lain memperbarui tanda "perlu ditindaklanjuti".
   const { response } = result;
+  if (result.stockEvents) await publishStockEvents(outlet, result.stockEvents);
   await publishOrderTickets(outlet.id, orderId);
   emitToCashier(outlet.id, "cashier:order-refunded", {
     orderId,
@@ -467,8 +489,9 @@ export const startOnlinePayment = async (
       "Online payment is not available, please pay at the cashier",
     );
   }
-  // 503 bila belum dikonfigurasi atau dimatikan (PAYMENT_GATEWAY_ORDER=none).
-  const gateway = getActiveGateway("order");
+  // 503 bila belum dikonfigurasi, dimatikan (PAYMENT_GATEWAY_ORDER=none), atau gateway-nya
+  // mewajibkan mitra (Piti) sedangkan business ini belum punya mitra yang live.
+  const { gateway, merchantId } = await resolveOrderCheckout(outlet.businessId);
 
   const now = new Date();
   const prepared = await prisma.$transaction(async (tx) => {
@@ -505,6 +528,7 @@ export const startOnlinePayment = async (
       status: "PENDING",
       amount: order.total,
       provider: gateway.name,
+      gatewayMerchantId: merchantId,
       expiresAt: new Date(now.getTime() + ONLINE_CHECKOUT_MINUTES * 60 * 1000),
     });
     await writeAudit(tx, {
@@ -530,6 +554,7 @@ export const startOnlinePayment = async (
       itemName: `${table.outlet.name} - ${orderNumber}`,
       startAt: now,
       expiryMinutes: ONLINE_CHECKOUT_MINUTES,
+      merchantId,
     });
     const saved = await repo.updatePayment(prisma, payment.id, {
       checkoutToken: checkout.token,
@@ -617,12 +642,16 @@ export const applyOrderGatewayResult = async (
         method: gw.method ?? "OTHER",
       });
 
-      await creditOnlinePayment(tx, {
-        id: payment.id,
-        outletId,
-        amount: payment.amount,
-        reference: order.orderNumber,
-      });
+      // Dana sub-merchant dicairkan gateway langsung ke restoran. Mengkreditkan saldo juga
+      // berarti Qrave membayar dua kali. Refund-nya otomatis tidak mendebit (tidak ada kredit).
+      if (!payment.gatewayMerchantId) {
+        await creditOnlinePayment(tx, {
+          id: payment.id,
+          outletId,
+          amount: payment.amount,
+          reference: order.orderNumber,
+        });
+      }
 
       await repo.placePendingOrder(tx, orderId);
       await createTicketForOrder(tx, outletId, orderId);
@@ -684,10 +713,15 @@ export const applyOrderGatewayResult = async (
   if (changed) await publishOrderTickets(changed.outletId, changed.orderId);
 };
 
+// Untuk webhook: merchant tempat checkout dibuat (null = akun Qrave / payment tidak ada).
+export const getOrderPaymentMerchantId = async (paymentId: string) =>
+  (await repo.findPaymentById(prisma, paymentId))?.gatewayMerchantId ?? null;
+
 // Cadangan bila webhook belum/tidak sampai.
 const syncOnlinePayment = async (payment: {
   id: string;
   provider: string | null;
+  gatewayMerchantId: string | null;
   expiresAt: Date | null;
 }) => {
   if (!payment.provider) return;
@@ -695,6 +729,7 @@ const syncOnlinePayment = async (payment: {
     // Gateway tempat transaksi ini dibuat, bukan gateway aktif sekarang.
     const gw = await getGateway(payment.provider).getStatus(
       toGatewayReference("order", payment.id),
+      payment.gatewayMerchantId,
     );
     if (gw) return await applyOrderGatewayResult(payment.id, gw);
 
@@ -717,6 +752,13 @@ const syncOnlinePayment = async (payment: {
   }
 };
 
+// Dipakai job pembatalan order: pastikan status checkout yang menggantung sebelum membatalkan.
+export const syncPendingOnlinePayments = async (orderId: string) => {
+  for (const payment of await repo.findPendingOnlinePayments(prisma, orderId)) {
+    await syncOnlinePayment(payment);
+  }
+};
+
 // Dipoll halaman pelanggan setelah popup Snap ditutup.
 export const getOnlinePaymentStatus = async (
   qrToken: string,
@@ -732,6 +774,8 @@ export const getOnlinePaymentStatus = async (
   const order = ensureFound(
     await repo.findOrder(prisma, table.outlet.id, orderId),
   );
+  // Endpoint publik: id merchant tidak perlu diketahui pelanggan.
+  const { gatewayMerchantId: _merchant, ...publicPayment } = payment ?? {};
   return {
     order: {
       id: order.id,
@@ -739,7 +783,7 @@ export const getOnlinePaymentStatus = async (
       status: order.status,
       total: order.total,
     },
-    payment,
+    payment: payment ? publicPayment : null,
   };
 };
 

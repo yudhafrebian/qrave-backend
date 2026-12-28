@@ -110,10 +110,11 @@ Semua kesalahan item dikumpulkan dulu, lalu dikirim **sekaligus** dalam satu res
 | Field | Pesan | Arti |
 |---|---|---|
 | `items.N.productId` | `not_available` | Produk tidak dijual di outlet ini (nonaktif, kategori nonaktif, belum diberi harga aktif, atau milik business lain) |
-| `items.N.productId` | `sold_out` | Produk ditandai habis hari ini |
+| `items.N.productId` | `sold_out` | Produk ditandai habis hari ini, atau stoknya 0 |
 | `items.N.variantId` | `required` | Produk punya varian, tapi `variantId` tidak dikirim |
 | `items.N.variantId` | `not_available` | Varian tidak ditemukan atau belum punya harga aktif di outlet |
-| `items.N.variantId` | `sold_out` | Varian ditandai habis hari ini |
+| `items.N.variantId` | `sold_out` | Varian ditandai habis hari ini, atau stoknya 0 |
+| `items.N.productId` / `items.N.variantId` | `insufficient_stock:<sisa>` | Jumlah semua baris barang ini melebihi sisa stok. Lihat [37 · Stok](37-stok.md) |
 | `items.N.variantId` | `not_allowed` | Produk tidak punya varian, tapi `variantId` dikirim |
 | `items.N.modifierOptionIds` | `option_not_available:<optionId>` | Opsi tidak aktif, atau group-nya tidak terpasang di produk |
 | `items.N.modifierOptionIds` | `selection_out_of_range:<nama group>:<min>-<max>` | Jumlah opsi yang dipilih dari group itu di luar `minSelection`–`maxSelection` |
@@ -308,7 +309,7 @@ Dua kasir bisa menekan "bayar" untuk order yang sama hampir bersamaan. `lockOrde
 
 ## Refund penuh (pembayaran manual)
 
-`POST /outlets/:outletId/payments/:paymentId/refund`, body `{ "reason": "…" }`, hanya MANAGER ke atas. Uang dikembalikan di kasir. Sistem hanya mencatat.
+`POST /outlets/:outletId/payments/:paymentId/refund`, body `{ "reason": "…" }`, hanya MANAGER ke atas. Uang dikembalikan di kasir. Sistem hanya mencatat. Tambahkan `"returnStock": true` bila barangnya kembali ke stok (berlaku juga untuk refund tunai per item, lihat [37](37-stok.md)).
 
 | Kondisi | Respons |
 |---|---|

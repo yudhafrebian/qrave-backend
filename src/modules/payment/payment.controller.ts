@@ -11,6 +11,7 @@ import * as service from "./payment.service";
 const outletFrom = (req: Request): service.OutletRef => ({
   id: req.outlet!.id,
   businessId: req.outlet!.businessId,
+  timezone: req.outlet!.timezone,
 });
 
 export const RecordPayment = async (req: Request, res: Response) => {
@@ -35,7 +36,7 @@ export const RefundPayment = async (req: Request, res: Response) => {
   const data = await service.refundPayment(
     outletFrom(req),
     paymentId,
-    req.body.reason,
+    req.body,
     auditMetaFromReq(req),
   );
   res.status(200).send({ success: true, data });
