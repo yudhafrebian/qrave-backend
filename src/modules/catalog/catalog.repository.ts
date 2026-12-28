@@ -351,7 +351,7 @@ export const findMenuProducts = (businessId: string, outletId: string) =>
       categoryId: true,
       outletPrices: {
         where: { outletId },
-        select: { price: true, soldOutDate: true },
+        select: { price: true, soldOutDate: true, trackStock: true, stockQty: true },
       },
       _count: { select: { variants: { where: { active: true } } } },
       variants: {
@@ -365,7 +365,7 @@ export const findMenuProducts = (businessId: string, outletId: string) =>
           name: true,
           outletPrices: {
             where: { outletId },
-            select: { price: true, soldOutDate: true },
+            select: { price: true, soldOutDate: true, trackStock: true, stockQty: true },
           },
         },
       },
@@ -396,10 +396,19 @@ export const findMenuProducts = (businessId: string, outletId: string) =>
 // Tanda habis per outlet
 // ---------------------------------------------------------------------------
 
+const outletProductState = {
+  id: true,
+  productId: true,
+  soldOutDate: true,
+  trackStock: true,
+  stockQty: true,
+  product: { select: { _count: { select: { variants: { where: { active: true } } } } } },
+} satisfies Prisma.OutletProductSelect;
+
 export const findOutletProduct = (db: Db, outletId: string, productId: string) =>
   db.outletProduct.findUnique({
     where: { outletId_productId: { outletId, productId } },
-    select: { id: true, productId: true, soldOutDate: true },
+    select: outletProductState,
   });
 
 export const setOutletProductSoldOutDate = (
@@ -410,7 +419,7 @@ export const setOutletProductSoldOutDate = (
   tx.outletProduct.update({
     where: { id },
     data: { soldOutDate },
-    select: { id: true, productId: true, soldOutDate: true },
+    select: outletProductState,
   });
 
 export const findOutletVariant = (db: Db, outletId: string, variantId: string) =>
@@ -420,6 +429,8 @@ export const findOutletVariant = (db: Db, outletId: string, variantId: string) =
       id: true,
       variantId: true,
       soldOutDate: true,
+      trackStock: true,
+      stockQty: true,
       variant: { select: { productId: true } },
     },
   });
@@ -436,6 +447,8 @@ export const setOutletVariantSoldOutDate = (
       id: true,
       variantId: true,
       soldOutDate: true,
+      trackStock: true,
+      stockQty: true,
       variant: { select: { productId: true } },
     },
   });

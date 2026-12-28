@@ -223,6 +223,7 @@ Dikirim saat:
 - `PUT /outlets/:outletId/products/:productId/sold-out`
 - `PUT /outlets/:outletId/variants/:variantId/sold-out`
 - Dapur menandai item tidak tersedia dan produk/variannya ikut ditandai habis
+- Stok yang dilacak menjadi 0, atau terisi lagi ([37](37-stok.md)). `soldOutDate` bisa `null` walau `soldOut: true`
 
 Lihat [23 · Katalog & Menu](23-katalog-menu.md) untuk aturan tanda habis dan [24 · Order, Kasir & Dapur](24-order-kasir-dapur.md) untuk alur dapur.
 

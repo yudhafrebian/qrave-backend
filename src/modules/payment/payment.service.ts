@@ -27,6 +27,7 @@ import {
   MANUAL_METHODS,
   type CashRefundInput,
   type RecordPaymentInput,
+  type RefundPaymentInput,
 } from "./payment.schema";
 import * as repo from "./payment.repository";
 import {
@@ -39,9 +40,10 @@ import {
   creditOnlinePayment,
   debitRefundedPayment,
 } from "../balance/balance.service";
+import { publishStockChanges, returnOrderStock } from "../stock/stock.service";
 
 // Outlet yang sedang diakses (dari req.outlet).
-export type OutletRef = { id: string; businessId: string };
+export type OutletRef = { id: string; businessId: string; timezone: string };
 
 // Status order yang masih boleh dibayar.
 const PAYABLE = [
@@ -196,7 +198,7 @@ export const recordPayment = async (
 export const refundPayment = async (
   outlet: OutletRef,
   paymentId: string,
-  reason: string,
+  { reason, returnStock }: RefundPaymentInput,
   meta: AuditMeta,
 ) => {
   const result = await prisma.$transaction(async (tx) => {
@@ -250,6 +252,9 @@ export const refundPayment = async (
       await repo.cancelOrder(tx, payment.orderId);
 
     await cancelTicketsForOrder(tx, payment.orderId);
+    const soldOut = returnStock
+      ? await returnOrderStock(tx, outlet, payment.orderId, { userId: meta.userId, reason })
+      : [];
 
     await writeAudit(tx, {
       ...meta,
@@ -259,18 +264,26 @@ export const refundPayment = async (
       businessId: outlet.businessId,
       outletId: outlet.id,
       oldValues: { status: "PAID", orderStatus: payment.order.status },
-      newValues: { status: "REFUNDED", orderStatus: "CANCELLED" },
+      newValues: {
+        status: "REFUNDED",
+        orderStatus: "CANCELLED",
+        ...(returnStock ? { returnStock } : {}),
+      },
       description: reason,
     });
     return {
-      payment: refunded,
-      order: { id: payment.orderId, status: "CANCELLED" },
+      soldOut,
+      response: {
+        payment: refunded,
+        order: { id: payment.orderId, status: "CANCELLED" },
+      },
     };
   });
 
   // Setelah commit: layar dapur menghapus tiket yang di-refund.
-  await publishOrderTickets(outlet.id, result.order.id);
-  return result;
+  await publishOrderTickets(outlet.id, result.response.order.id);
+  publishStockChanges(outlet.id, result.soldOut);
+  return result.response;
 };
 
 // ---------------------------------------------------------------------------
@@ -352,6 +365,13 @@ export const createCashRefund = async (
 
     if (remaining.length === 0) await cancelTicketsForOrder(tx, orderId);
     else await cancelTicketItemsForOrderItems(tx, orderId, [...targetIds]);
+    const soldOut = input.returnStock
+      ? await returnOrderStock(tx, outlet, orderId, {
+          itemIds: [...targetIds],
+          userId: meta.userId,
+          reason: input.reason,
+        })
+      : [];
 
     await writeAudit(tx, {
       ...meta,
@@ -366,6 +386,7 @@ export const createCashRefund = async (
         refundedAmount: updated.refundedAmount,
         amount,
         itemIds: [...targetIds],
+        ...(input.returnStock ? { returnStock: true } : {}),
       },
       description: input.reason,
     });
@@ -386,13 +407,14 @@ export const createCashRefund = async (
       order: updated,
     };
     await saveIdempotentResponse(tx, idem, response);
-    return { response };
+    return { response, soldOut };
   });
   if ("replay" in result) return result.replay!;
 
   // Setelah commit: layar dapur menghapus item / tiket yang batal,
   // layar kasir lain memperbarui tanda "perlu ditindaklanjuti".
   const { response } = result;
+  publishStockChanges(outlet.id, result.soldOut);
   await publishOrderTickets(outlet.id, orderId);
   emitToCashier(outlet.id, "cashier:order-refunded", {
     orderId,
@@ -727,6 +749,13 @@ const syncOnlinePayment = async (payment: {
       { err, paymentId: payment.id },
       "payment: gagal sinkron status gateway",
     );
+  }
+};
+
+// Dipakai job pembatalan order: pastikan status checkout yang menggantung sebelum membatalkan.
+export const syncPendingOnlinePayments = async (orderId: string) => {
+  for (const payment of await repo.findPendingOnlinePayments(prisma, orderId)) {
+    await syncOnlinePayment(payment);
   }
 };
 

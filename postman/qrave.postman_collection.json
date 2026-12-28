@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Qrave API",
-    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.\n- Folder 30: isi `pitiWebhookSecret` (whsec_..., Current value saja, JANGAN di-share/commit), sama dengan PITI_WEBHOOK_SECRET di server. Server tanpa PITI_SECRET_KEY atau PITI_WEBHOOK_SECRET menjawab 503.\n- Folder 31: onboarding sub-merchant Piti LIVE. Jangan jalankan Create dengan data contoh: request ini membuat merchant sungguhan di akun induk Piti. Perlu akun Multi-Merchant aktif, migrasi terbaru, login OWNER, dan data mitra sebenarnya.",
+    "description": "Semua endpoint backend Qrave: auth (bawaan starter) + business, outlet, member, plan, katalog, harga outlet, dan menu. Dokumentasi: doc/15-testing.md#postman dan doc/10-referensi-api.md.\n\nUmum:\n- Tab Variables: sesuaikan `baseUrl` dengan PORT server.\n- Header `X-Requested-With` dipasang otomatis untuk semua request (wajib untuk lolos proteksi CSRF).\n- Cookie `access_token` & `refresh_token` disimpan otomatis oleh Postman setelah login. Login di folder mana pun mengganti sesi aktif.\n\nBagian auth (folder Health s.d. Admin):\n- Isi `email`/`password` (akun terverifikasi, mis. super admin dari seed) dan `registerEmail` (email asli yang inbox-nya bisa dibuka).\n- Folder Admin butuh login sebagai SUPER_ADMIN (request 'Login sebagai Admin' di folder itu).\n\nBagian Qrave (folder 0. Login s.d. 23. Rekening & Penarikan Dana):\n- `ownerEmail`/`ownerPassword`: akun terverifikasi.\n- `adminEmail` dan `cashierEmail`: dua akun LAIN yang sudah terdaftar & aktif.\n- `superAdminEmail`/`superAdminPassword`: akun dari `npm run db:seed` (folder 15).\n- Id (businessId, outletId, productId, dst.) disimpan otomatis. Setiap run membuat business baru, jadi aman diulang.\n- `staffInboxEmail`: email ASLI yang inbox-nya bisa dibuka (mis. nama@gmail.com). Setiap run memakai alamat plus baru, mis. nama+staf1712345678@gmail.com, jadi selalu dianggap staf baru.\n- Folder 0-16: Run collection berurutan.\n- Folder 17 (Midtrans sandbox): jalankan manual. Setelah Checkout, buka `redirectUrl` (lihat Console) di browser, bayar, lalu lanjut ke request berikutnya.\n- Folder 19: tempel link/token dari email 'Aktifkan akun kamu' ke variable `setupToken`, lalu jalankan berurutan.\n- Folder 20: setelah folder 19 (staf sudah aktif) dan folder 15 (paket BASIC, untuk dapur). Bisa dijalankan sekaligus.\n- Folder 21: pelanggan membayar order QR lewat Midtrans sandbox. Butuh paket BASIC/PRO (folder 15 atau 17). Jalankan manual.\n- Folder 22: saldo outlet dari pembayaran online. Jalankan setelah folder 21 (A sudah PAID). Set BALANCE_HOLD_DAYS=0 di .env server agar settlement langsung cair.\n- Folder 23: rekening & penarikan dana dengan kode OTP email. Jalankan manual setelah folder 22. Salin kode dari email ke variable `otpCode` sebelum request bertanda (pakai kode).\n- Folder 24: laporan penjualan outlet (owner/manager). 1-5 semua paket; 6-12 mengaktifkan paket PRO lalu menguji laporan lanjutan. Tanpa from/to = hari ini menurut zona waktu outlet.\n- Folder 25: panel super admin (dashboard, business, suspend business, antrean refund, audit log).\n- Folder 26: menu habis & refund tunai di kasir (manager). Tombol 'item tidak tersedia' dari dapur: PATCH tiket di folder 16, endpoint .../items/:itemId/unavailable.\n- Folder 29: tutup usaha permanen dengan kode OTP (business uji terpisah) dan syarat hapus akun. Salin kode dari email ke `otpCode`.\n- Folder 32: stok barang jadi. Jalankan setelah folder 0-16 (memakai productId dan modifierOptionId).\n- Folder 18: isi `midtransServerKey` (Current value saja, JANGAN di-share/commit) untuk mensimulasikan notifikasi dengan signature yang benar.\n- Folder 30: isi `pitiWebhookSecret` (whsec_..., Current value saja, JANGAN di-share/commit), sama dengan PITI_WEBHOOK_SECRET di server. Server tanpa PITI_SECRET_KEY atau PITI_WEBHOOK_SECRET menjawab 503.\n- Folder 31: onboarding sub-merchant Piti LIVE. Jangan jalankan Create dengan data contoh: request ini membuat merchant sungguhan di akun induk Piti. Perlu akun Multi-Merchant aktif, migrasi terbaru, login OWNER, dan data mitra sebenarnya.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -343,6 +343,10 @@
     },
     {
       "key": "soldOutOrderId",
+      "value": ""
+    },
+    {
+      "key": "stockOrderId",
       "value": ""
     },
     {
@@ -9467,6 +9471,357 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "32. Stok Barang Jadi",
+      "description": "Stok per outlet untuk barang satuan (mis. minuman botol). Berkurang saat order dibuat, kembali saat order batal / item dihapus. Semua staf melihat; MANAGER ke atas mengubah. Produk bervarian: sertakan `variantId`.",
+      "item": [
+        {
+          "name": "1. Login Owner",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{ownerEmail}}\",\n  \"password\": \"{{ownerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Mulai Lacak Stok",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/tracking",
+            "description": "`quantity` = stok awal, wajib saat trackStock true.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"trackStock\": true,\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('stok 1', () => pm.expect(pm.response.json().data.stockQty).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Barang Masuk (Restock)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements",
+            "description": "`Idempotency-Key` disarankan, supaya kirim ulang tidak menambah dua kali.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"RESTOCK\",\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 2,\n  \"reason\": \"Kiriman supplier\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('stok 3', () => pm.expect(pm.response.json().data.stockQty).to.eql(3));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Rusak / Terbuang",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"WASTE\",\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 1,\n  \"reason\": \"Botol pecah\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('stok 2', () => pm.expect(pm.response.json().data.stockQty).to.eql(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Koreksi Hitung Fisik",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements",
+            "description": "`quantity` = sisa stok yang benar, bukan selisihnya.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"CORRECTION\",\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 1,\n  \"reason\": \"Stok opname\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('stok 1', () => pm.expect(pm.response.json().data.stockQty).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Pesan Melebihi Stok (400)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderType\": \"TAKEAWAY\",\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 2,\n      \"modifierOptionIds\": [\n        \"{{modifierOptionId}}\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('insufficient_stock', () => pm.expect(pm.response.json().error.fields['items.0.productId']).to.eql(['insufficient_stock:1']));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Pesan Sisa Terakhir",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderType\": \"TAKEAWAY\",\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1,\n      \"modifierOptionIds\": [\n        \"{{modifierOptionId}}\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('stockOrderId', pm.response.json().data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Daftar Stok (Habis)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock?tracked=true"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('habis', () => pm.expect(pm.response.json().data[0].soldOut).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Batalkan Order (Stok Kembali)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders/{{stockOrderId}}/cancel",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Uji stok\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Riwayat Stok",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements?productId={{productId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('RETURN, sisa 1', () => pm.expect(pm.response.json().data[0].balanceAfter).to.eql(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11. Berhenti Lacak Stok",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/tracking",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"trackStock\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('tidak dilacak', () => pm.expect(pm.response.json().data.stockQty).to.eql(null));"
                 ]
               }
             }

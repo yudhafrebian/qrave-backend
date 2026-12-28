@@ -1,5 +1,5 @@
 import { prisma } from "../../config/prisma";
-import { isSoldOutToday, soldOutDateToday } from "../../lib/sold-out";
+import { isSoldOut, isSoldOutToday, soldOutDateToday } from "../../lib/sold-out";
 import { emitToCashier } from "../../realtime/socket";
 import type { Prisma } from "../../generated/prisma/client";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
@@ -542,7 +542,17 @@ export const setOutletVariantPrice = (
 // Menu outlet (dipakai POS sekarang, dan menu QR publik di P3)
 // ---------------------------------------------------------------------------
 
-export const getOutletMenu = async (outlet: OutletRef) => {
+// Sisa stok (null = tidak dihitung) hanya untuk staf; menu publik cukup tahu habis / tidak.
+const stockField = (
+  row: { trackStock: boolean; stockQty: number },
+  include: boolean,
+): { stock?: number | null } =>
+  include ? { stock: row.trackStock ? row.stockQty : null } : {};
+
+export const getOutletMenu = async (
+  outlet: OutletRef,
+  { includeStock = false }: { includeStock?: boolean } = {},
+) => {
   const [categories, products] = await Promise.all([
     repo.findMenuCategories(outlet.businessId),
     repo.findMenuProducts(outlet.businessId, outlet.id),
@@ -550,13 +560,18 @@ export const getOutletMenu = async (outlet: OutletRef) => {
 
   const items = products.flatMap((p) => {
     const hasVariants = p._count.variants > 0;
-    const productSoldOut = isSoldOutToday(p.outletPrices[0]!.soldOutDate, outlet.timezone);
+    const op = p.outletPrices[0]!;
+    // Produk bervarian: stok dihitung per varian, stok di produk diabaikan.
+    const productSoldOut = hasVariants
+      ? isSoldOutToday(op.soldOutDate, outlet.timezone)
+      : isSoldOut(op, outlet.timezone);
     const variants = p.variants.map((v) => ({
       id: v.id,
       name: v.name,
       price: v.outletPrices[0]!.price,
       // Produk habis → semua varian ikut habis.
-      soldOut: productSoldOut || isSoldOutToday(v.outletPrices[0]!.soldOutDate, outlet.timezone),
+      soldOut: productSoldOut || isSoldOut(v.outletPrices[0]!, outlet.timezone),
+      ...stockField(v.outletPrices[0]!, includeStock),
     }));
 
     // Produk bervarian tapi belum ada varian yang diberi harga di outlet ini → belum bisa dijual.
@@ -578,6 +593,7 @@ export const getOutletMenu = async (outlet: OutletRef) => {
         // Habis hari ini: tetap tampil di menu, tapi tidak bisa dipesan.
         // Produk bervarian juga habis bila SEMUA variannya habis.
         soldOut: productSoldOut || (hasVariants && variants.every((v) => v.soldOut)),
+        ...(hasVariants ? {} : stockField(op, includeStock)),
         variants,
         modifierGroups,
       },
@@ -672,7 +688,11 @@ export const setOutletProductSoldOut = async (
     return {
       productId,
       variantId: null,
-      soldOut: isSoldOutToday(updated.soldOutDate, outlet.timezone),
+      // Dinyalakan lagi padahal stok 0 → tetap habis sampai stok diisi.
+      soldOut:
+        updated.product._count.variants > 0
+          ? isSoldOutToday(updated.soldOutDate, outlet.timezone)
+          : isSoldOut(updated, outlet.timezone),
       soldOutDate: updated.soldOutDate,
     };
   });
@@ -707,7 +727,8 @@ export const setOutletVariantSoldOut = async (
     return {
       productId: updated.variant.productId,
       variantId,
-      soldOut: isSoldOutToday(updated.soldOutDate, outlet.timezone),
+      // Dinyalakan lagi padahal stok 0 → tetap habis sampai stok diisi.
+      soldOut: isSoldOut(updated, outlet.timezone),
       soldOutDate: updated.soldOutDate,
     };
   });

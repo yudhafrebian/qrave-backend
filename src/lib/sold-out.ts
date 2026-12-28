@@ -7,3 +7,10 @@ export const soldOutDateToday = (timezone: string) =>
 
 export const isSoldOutToday = (soldOutDate: Date | null | undefined, timezone: string) =>
   !!soldOutDate && soldOutDate.toISOString().slice(0, 10) === businessDate(timezone);
+
+// Tidak bisa dipesan: ditandai habis hari ini, ATAU stoknya dihitung dan sudah 0.
+// Stok 0 tidak reset besoknya; harus diisi lagi (restock).
+export const isSoldOut = (
+  row: { soldOutDate: Date | null; trackStock: boolean; stockQty: number },
+  timezone: string,
+) => isSoldOutToday(row.soldOutDate, timezone) || (row.trackStock && row.stockQty <= 0);

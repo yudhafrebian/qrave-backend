@@ -93,6 +93,7 @@ Ketiganya boleh dibiarkan kosong (`INVOICE_ISSUER_NAME=`). Nilainya disalin ke i
 |---|---|---|---|
 | `BALANCE_HOLD_DAYS` | tidak | `2` | Berapa hari dana pembayaran online ditahan (saldo pending) sebelum bisa ditarik. `0` = langsung cair, berguna saat uji lokal. Lihat [26-saldo-penarikan.md](26-saldo-penarikan.md) |
 | `SETTLEMENT_INTERVAL_MINUTES` | tidak | `60` | Interval semua job berkala (settlement saldo + siklus langganan). `0` = job tidak jalan otomatis. Lihat [30-job-terjadwal.md](30-job-terjadwal.md) |
+| `UNPAID_ORDER_EXPIRY_MINUTES` | tidak | `30` | Order QR yang menahan stok dan tidak dibayar dibatalkan otomatis setelah sekian menit tanpa aktivitas. `0` = tidak pernah. Lihat [37](37-stok.md#order-qr-yang-ditinggal) |
 | `DATA_ENCRYPTION_KEY` | **ya** | | Kunci AES-256 (32 byte, base64) untuk mengenkripsi nomor rekening. Buat dengan `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. **Kalau hilang, semua nomor rekening tidak bisa dibaca lagi**: simpan di password manager, pakai kunci berbeda untuk development, test, dan production |
 | `WITHDRAWAL_MIN_AMOUNT` | tidak | `50000` | Minimal penarikan dana (rupiah) |
 | `WITHDRAWAL_FEE` | tidak | `0` | Biaya tetap per penarikan (rupiah), dibebankan ke outlet |

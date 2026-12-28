@@ -370,6 +370,7 @@ Setelah **tersambung ulang**, muat ulang data lewat REST (order aktif dan `needs
 ### 6.7 Tanda habis & shift
 
 - Tandai habis hari ini / tersedia lagi: `PUT /outlets/:outletId/products/:productId/sold-out` dan `.../variants/:variantId/sold-out` (MANAGER/CASHIER/KITCHEN_STAFF). Otomatis kembali tersedia esok hari ([23](23-katalog-menu.md#tanda-habis-sold-out)).
+- **Stok barang jadi** (halaman stok, input restock, pilihan "kembalikan ke stok" saat refund): lihat [37](37-stok.md#untuk-frontend).
 - Kas masuk/keluar: `POST .../shifts/current/movements`.
 - Tutup shift: kasir menghitung uang di laci, `POST .../shifts/current/close`. Hasil selisih ditampilkan setelah tutup. Riwayat & rekap shift untuk MANAGER: `GET .../shifts`, `GET .../shifts/:shiftId`.
 

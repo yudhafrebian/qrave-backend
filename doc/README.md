@@ -66,6 +66,7 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 | 34 | [Load Test](34-load-test.md) | Skenario jam ramai dengan k6, cara menjalankan, hasil tahap 1, temuan dan perbaikannya |
 | 35 | [Deploy ke VPS](35-deploy-vps.md) | Docker Compose production (2 instance + PostgreSQL + Redis + Caddy HTTPS), deploy tanpa downtime, backup & restore |
 | 36 | [Panduan Frontend](36-panduan-frontend.md) | Urutan pengerjaan frontend dari awal sampai rilis: fondasi, akun, dashboard, QR pelanggan, POS, KDS, langganan, saldo, laporan, super admin, checklist rilis |
+| 37 | [Stok Barang Jadi](37-stok.md) | Stok per outlet, kapan berkurang dan kembali, restock & koreksi, pembatalan otomatis order QR |
 
 ## Ringkasan cepat
 

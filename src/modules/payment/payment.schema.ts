@@ -39,12 +39,16 @@ export const recordPaymentSchema = z
 
 export const refundPaymentSchema = z.object({
   reason: z.string().trim().min(3).max(300),
+  // true = barangnya kembali ke rak (stok bertambah). Kosong / false = dianggap terbuang.
+  returnStock: z.boolean().optional(),
 });
 
 // Refund tunai dari laci kasir untuk item yang dibatalkan setelah order lunas.
 // itemIds kosong = semua item yang tersisa (order dibatalkan seluruhnya).
 export const cashRefundSchema = z.object({
   reason: z.string().trim().min(3).max(300),
+  // true = barangnya kembali ke rak (stok bertambah). Kosong / false = dianggap terbuang.
+  returnStock: z.boolean().optional(),
   itemIds: z
     .array(z.uuid())
     .min(1)
@@ -53,5 +57,6 @@ export const cashRefundSchema = z.object({
     .optional(),
 });
 
+export type RefundPaymentInput = z.infer<typeof refundPaymentSchema>;
 export type CashRefundInput = z.infer<typeof cashRefundSchema>;
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;

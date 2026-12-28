@@ -113,6 +113,12 @@ export const findLatestOnlinePayment = (db: Db, orderId: string) =>
     },
   });
 
+export const findPendingOnlinePayments = (db: Db, orderId: string) =>
+  db.payment.findMany({
+    where: { orderId, status: "PENDING", provider: { not: null } },
+    select: { id: true, provider: true, gatewayMerchantId: true, expiresAt: true },
+  });
+
 // Order dibayar / dibatalkan di kasir → checkout online yang masih PENDING ditutup.
 // Mengembalikan id & provider-nya supaya transaksi di gateway bisa dibatalkan setelah commit.
 export const closePendingOnlinePayments = async (tx: Tx, orderId: string) => {

@@ -33,7 +33,7 @@ export const findSellableProducts = (
       name: true,
       outletPrices: {
         where: { outletId },
-        select: { price: true, soldOutDate: true },
+        select: { price: true, soldOutDate: true, trackStock: true, stockQty: true },
       },
       _count: { select: { variants: { where: { active: true } } } },
       variants: {
@@ -46,7 +46,7 @@ export const findSellableProducts = (
           name: true,
           outletPrices: {
             where: { outletId },
-            select: { price: true, soldOutDate: true },
+            select: { price: true, soldOutDate: true, trackStock: true, stockQty: true },
           },
         },
       },
@@ -89,6 +89,8 @@ export const orderDetailInclude = {
   createdBy: { select: { id: true, name: true } },
   items: {
     orderBy: { createdAt: "asc" },
+    // Catatan internal stok, tidak perlu di respons.
+    omit: { stockHeld: true },
     include: { modifiers: { orderBy: { createdAt: "asc" } } },
   },
   payments: {
@@ -269,3 +271,42 @@ export const updateOrderDiscount = (
     | "total"
   >,
 ) => tx.order.update({ where: { id: orderId }, data });
+
+// ---------------------------------------------------------------------------
+// Order QR yang ditinggal tanpa dibayar
+// ---------------------------------------------------------------------------
+
+const OPEN_OR_PAID = ["PENDING", "PAID"] as const;
+
+// Hanya order yang menahan stok; order lain dibiarkan (kasir bisa membatalkannya sendiri).
+// updatedAt = aktivitas terakhir pada order (dibuat / item ditambah).
+export const findAbandonedOrders = (idleSince: Date, now: Date, take: number) =>
+  prisma.order.findMany({
+    where: {
+      status: "PENDING_PAYMENT",
+      source: "QR",
+      updatedAt: { lt: idleSince },
+      items: { some: { stockHeld: { gt: 0 } } },
+      // Checkout online masih berlaku → pelanggan mungkin sedang membayar.
+      payments: {
+        none: { OR: [{ status: "PAID" }, { status: "PENDING", expiresAt: { gt: now } }] },
+      },
+    },
+    orderBy: { updatedAt: "asc" },
+    take,
+    select: {
+      id: true,
+      total: true,
+      outlet: { select: { id: true, businessId: true, timezone: true } },
+    },
+  });
+
+export const isStillAbandoned = async (tx: Tx, orderId: string, idleSince: Date) =>
+  (await tx.order.count({
+    where: {
+      id: orderId,
+      status: "PENDING_PAYMENT",
+      updatedAt: { lt: idleSince },
+      payments: { none: { status: { in: [...OPEN_OR_PAID] } } },
+    },
+  })) > 0;

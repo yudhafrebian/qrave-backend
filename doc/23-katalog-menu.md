@@ -205,8 +205,9 @@ Menu dikelompokkan per kategori aktif (urut `sortOrder`, lalu nama). Kategori ta
 |---|---|
 | `price` | Harga produk di outlet. `null` kalau produk punya varian (harga ada di setiap varian) |
 | `variants` | Varian yang bisa dijual. `[]` untuk produk tanpa varian |
-| `soldOut` (produk) | `true` kalau produk ditandai habis hari ini, **atau** semua variannya habis |
-| `variants[].soldOut` | `true` kalau varian ditandai habis hari ini, **atau** produknya ditandai habis |
+| `soldOut` (produk) | `true` kalau produk ditandai habis hari ini, stoknya 0 (bila dilacak), **atau** semua variannya habis |
+| `variants[].soldOut` | `true` kalau varian ditandai habis hari ini, stoknya 0 (bila dilacak), **atau** produknya ditandai habis |
+| `stock`, `variants[].stock` | **Hanya di menu staf** (`GET /outlets/:outletId/menu`): sisa stok, `null` = tidak dilacak. Pada produk bervarian ada di varian saja. Lihat [37 · Stok](37-stok.md) |
 
 Nominal uang dikirim sebagai **string** (`"25000"`), karena kolomnya `Decimal`.
 

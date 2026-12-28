@@ -20,7 +20,9 @@ import {
 } from "../../lib/idempotency";
 import { money, type Money } from "../../lib/money";
 import { paginated } from "../../lib/pagination";
-import { isSoldOutToday } from "../../lib/sold-out";
+import { env } from "../../config/env";
+import { logger } from "../../lib/logger";
+import { isSoldOut, isSoldOutToday } from "../../lib/sold-out";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getActiveChargeSetting } from "../outlet/outlet.service";
 import { resolvePublicTable } from "../table/table.service";
@@ -57,7 +59,15 @@ import * as repo from "./order.repository";
 import {
   cancelAtGateway,
   closePendingOnlinePayments,
+  syncPendingOnlinePayments,
 } from "../payment/payment.service";
+import {
+  publishStockChanges,
+  recordSale,
+  reserveStock,
+  returnOrderStock,
+} from "../stock/stock.service";
+import type { SoldOutChange } from "../catalog/catalog.service";
 
 type Tx = Prisma.TransactionClient;
 
@@ -74,6 +84,8 @@ type LineDraft = {
   productName: string;
   variantName: string | null;
   quantity: number;
+  // Stok barang ini dihitung (dari produk, atau dari varian bila bervarian).
+  trackStock: boolean;
   notes: string | null;
   modifiers: { id: string; name: string; priceAdjustment: Money }[];
   pricing: PricingLine;
@@ -104,6 +116,7 @@ const buildLines = (
 
     // Harga dasar: varian (absolut) bila produk punya varian, selain itu harga produk.
     let basePrice: Money;
+    let trackStock: boolean;
     let variant: { id: string; name: string } | null = null;
     if (product._count.variants > 0) {
       const found = product.variants.find((v) => v.id === item.variantId);
@@ -114,18 +127,24 @@ const buildLines = (
         );
         return null;
       }
-      if (isSoldOutToday(found.outletPrices[0]!.soldOutDate, timezone)) {
+      if (isSoldOut(found.outletPrices[0]!, timezone)) {
         fail(`items.${i}.variantId`, "sold_out");
         return null;
       }
       variant = found;
       basePrice = found.outletPrices[0]!.price;
+      trackStock = found.outletPrices[0]!.trackStock;
     } else {
       if (item.variantId) {
         fail(`items.${i}.variantId`, "not_allowed");
         return null;
       }
+      if (isSoldOut(product.outletPrices[0]!, timezone)) {
+        fail(`items.${i}.productId`, "sold_out");
+        return null;
+      }
       basePrice = product.outletPrices[0]!.price;
+      trackStock = product.outletPrices[0]!.trackStock;
     }
 
     // Modifier: opsi harus milik group yang terpasang di produk; jumlah pilihan per group sesuai min/max.
@@ -163,6 +182,7 @@ const buildLines = (
       productName: product.name,
       variantName: variant?.name ?? null,
       quantity: item.quantity,
+      trackStock,
       notes: item.notes ?? null,
       modifiers: chosen.map((o) => ({
         id: o.id,
@@ -189,7 +209,11 @@ const buildLines = (
 };
 
 // Data OrderItem (+ modifier) dari satu baris; harga dari pricing engine.
-const itemCreateData = (d: LineDraft, line: { unitPrice: Money; subtotal: Money }) => ({
+const itemCreateData = (
+  d: LineDraft,
+  line: { unitPrice: Money; subtotal: Money },
+  stockHeld: number,
+) => ({
   productId: d.productId,
   variantId: d.variantId,
   productName: d.productName,
@@ -197,6 +221,7 @@ const itemCreateData = (d: LineDraft, line: { unitPrice: Money; subtotal: Money 
   quantity: d.quantity,
   unitPrice: line.unitPrice,
   subtotal: line.subtotal,
+  stockHeld,
   notes: d.notes,
   modifiers: {
     create: d.modifiers.map((m) => ({
@@ -233,7 +258,7 @@ const createOrder = async (
 ): Promise<CreatedOrder> => {
   const result = await prisma.$transaction(async (tx) => {
     const stored = await claimIdempotencyKey<CreatedOrder>(tx, idem);
-    if (stored) return { order: stored, replayed: true };
+    if (stored) return { order: stored, replayed: true, soldOut: [] };
     const { outlet } = input;
 
     // 1. Validasi item terhadap katalog yang dijual di outlet.
@@ -245,6 +270,9 @@ const createOrder = async (
       productIds,
     );
     const drafts = buildLines(products, input.items, input.outlet.timezone);
+    // Stok dipotong sejak order dibuat (bukan saat lunas), supaya pelanggan tidak membayar
+    // barang yang sudah habis. Ditolak 400 bila tidak cukup.
+    const stock = await reserveStock(tx, outlet, drafts);
 
     // 2. Snapshot pajak & service charge yang berlaku sekarang.
     const charge = await getActiveChargeSetting(tx, outlet.id);
@@ -290,9 +318,11 @@ const createOrder = async (
       discountAmount: priced.discountAmount,
       total: priced.total,
       items: {
-        create: drafts.map((d, i) => itemCreateData(d, priced.lines[i]!)),
+        create: drafts.map((d, i) => itemCreateData(d, priced.lines[i]!, stock.held[i]!)),
       },
     });
+
+    await recordSale(tx, outlet.id, stock, { orderId: order.id, userId: meta.userId });
 
     // Order POS langsung PLACED → langsung masuk dapur.
     if (input.status === "PLACED")
@@ -313,12 +343,13 @@ const createOrder = async (
       },
     });
     await saveIdempotentResponse(tx, idem, order);
-    return { order, replayed: false };
+    return { order, replayed: false, soldOut: stock.soldOut };
   });
 
   // Request ulang: tiket sudah dikirim saat request pertama.
   if (result.replayed) return result.order;
-  // Setelah commit: kirim tiket baru ke layar dapur.
+  // Setelah commit: kirim tiket baru ke layar dapur, dan barang yang baru saja habis ke kasir.
+  publishStockChanges(input.outlet.id, result.soldOut);
   if (result.order.status === "PLACED")
     await publishOrderTickets(input.outlet.id, result.order.id);
   return result.order;
@@ -495,7 +526,9 @@ export const cancelOrder = async (
   actor: { meta: AuditMeta; canManage: boolean },
 ) => {
   let closedOnline: { id: string; provider: string | null }[] = [];
+  let soldOut: SoldOutChange[] = [];
   const cancelled = await prisma.$transaction(async (tx) => {
+    await repo.lockOrder(tx, orderId);
     const order = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
     if (!CANCELLABLE.includes(order.status))
       throw invalidTransition(order.status, "CANCELLED");
@@ -519,6 +552,10 @@ export const cancelOrder = async (
 
     await setStatus(tx, orderId, order.status, "CANCELLED");
     await cancelTicketsForOrder(tx, orderId);
+    soldOut = await returnOrderStock(tx, outlet, orderId, {
+      userId: actor.meta.userId,
+      reason,
+    });
     closedOnline = await closePendingOnlinePayments(tx, orderId);
     await writeAudit(tx, {
       ...actor.meta,
@@ -536,8 +573,59 @@ export const cancelOrder = async (
 
   // Setelah commit: layar dapur menghapus tiket yang dibatalkan.
   await publishOrderTickets(outlet.id, orderId);
+  publishStockChanges(outlet.id, soldOut);
   await cancelAtGateway(closedOnline);
   return cancelled;
+};
+
+// Order QR yang menahan stok tapi ditinggal tanpa dibayar: dibatalkan otomatis supaya
+// barangnya bisa dijual lagi. Dipanggil job berkala (jobs/scheduler.ts).
+const ABANDONED_BATCH = 200;
+
+export const cancelAbandonedOrders = async (now = new Date()) => {
+  const minutes = env.UNPAID_ORDER_EXPIRY_MINUTES;
+  if (minutes <= 0) return { cancelled: 0 };
+  const idleSince = new Date(now.getTime() - minutes * 60_000);
+
+  let cancelled = 0;
+  for (const { id: orderId, total, outlet } of await repo.findAbandonedOrders(
+    idleSince,
+    now,
+    ABANDONED_BATCH,
+  )) {
+    try {
+      // Webhook bisa terlambat / hilang: tanya gateway dulu, jangan batalkan yang sudah dibayar.
+      await syncPendingOnlinePayments(orderId);
+      const soldOut = await prisma.$transaction(async (tx) => {
+        await repo.lockOrder(tx, orderId);
+        // Dibaca ulang setelah lock: bisa saja baru dibayar, ditambah item, atau membuka
+        // checkout. Checkout yang statusnya belum pasti juga ditunda ke putaran berikutnya.
+        if (!(await repo.isStillAbandoned(tx, orderId, idleSince))) return null;
+        await setStatus(tx, orderId, "PENDING_PAYMENT", "CANCELLED");
+        const reason = `Tidak dibayar dalam ${minutes} menit`;
+        const changes = await returnOrderStock(tx, outlet, orderId, { reason });
+        await writeAudit(tx, {
+          actorType: "SYSTEM",
+          action: "order.auto-cancel",
+          entity: "Order",
+          entityId: orderId,
+          businessId: outlet.businessId,
+          outletId: outlet.id,
+          oldValues: { status: "PENDING_PAYMENT" },
+          newValues: { status: "CANCELLED" },
+          description: reason,
+        });
+        return changes;
+      });
+      if (!soldOut) continue;
+      cancelled++;
+      publishStockChanges(outlet.id, soldOut);
+      emitToCashier(outlet.id, "cashier:order-updated", { orderId, total, needsAttention: false });
+    } catch (err) {
+      logger.error({ err, orderId }, "order: gagal membatalkan order yang ditinggal");
+    }
+  }
+  return { cancelled };
 };
 
 // ---------------------------------------------------------------------------
@@ -578,6 +666,7 @@ export const voidUnpaidItems = async (
   meta: AuditMeta,
 ) => {
   let closedOnline: { id: string; provider: string | null }[] = [];
+  let soldOut: SoldOutChange[] = [];
   const order = await prisma.$transaction(async (tx) => {
     await repo.lockOrder(tx, orderId);
     const order = ensureFound(await repo.findOrderForVoid(tx, outlet.id, orderId));
@@ -614,6 +703,11 @@ export const voidUnpaidItems = async (
       total: priced.total,
     });
     await cancelTicketItemsForOrderItems(tx, orderId, input.itemIds);
+    soldOut = await returnOrderStock(tx, outlet, orderId, {
+      itemIds: input.itemIds,
+      userId: meta.userId,
+      reason: input.reason,
+    });
     closedOnline = await closePendingOnlinePayments(tx, orderId);
 
     await writeAudit(tx, {
@@ -631,6 +725,7 @@ export const voidUnpaidItems = async (
   });
 
   // Setelah commit: dapur menghapus item batal, layar kasir lain memperbarui order.
+  publishStockChanges(outlet.id, soldOut);
   await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(closedOnline);
   emitToCashier(outlet.id, "cashier:order-updated", {
@@ -671,12 +766,17 @@ export const addOrderItems = async (
     const productIds = [...new Set(input.items.map((i) => i.productId))];
     const products = await repo.findSellableProducts(tx, outlet.businessId, outlet.id, productIds);
     const drafts = buildLines(products, input.items, outlet.timezone);
+    const stock = await reserveStock(tx, outlet, drafts);
     const created = [];
-    for (const d of drafts) {
+    for (const [i, d] of drafts.entries()) {
       created.push(
-        await repo.createOrderItem(tx, { orderId, ...itemCreateData(d, priceLine(d.pricing)) }),
+        await repo.createOrderItem(tx, {
+          orderId,
+          ...itemCreateData(d, priceLine(d.pricing), stock.held[i]!),
+        }),
       );
     }
+    await recordSale(tx, outlet.id, stock, { orderId, userId: meta.userId });
 
     const live = [...order.items.filter((i) => !i.voidedAt), ...created];
     const priced = repriceOrder(order, live);
@@ -712,11 +812,12 @@ export const addOrderItems = async (
     });
     const detail = ensureFound(await repo.findOrderById(tx, outlet.id, orderId));
     await saveIdempotentResponse(tx, idem, detail);
-    return { detail };
+    return { detail, soldOut: stock.soldOut };
   });
   if ("replay" in result) return result.replay!;
 
   const order = result.detail;
+  publishStockChanges(outlet.id, result.soldOut);
   await publishOrderTickets(outlet.id, orderId);
   await cancelAtGateway(closedOnline);
   emitToCashier(outlet.id, "cashier:order-updated", {

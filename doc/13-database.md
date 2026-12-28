@@ -132,8 +132,9 @@ Staf yang ditambahkan dengan email baru dibuat sebagai `User` tanpa `passwordHas
 | `Category` | Kategori menu, level business | unique `[businessId, name]`, `sortOrder`, `active` |
 | `Product` | Produk master, level business | `categoryId` (SetNull bila kategori dihapus), `sku` unique per business (null boleh banyak), `imageKey` (foto, URL disusun dari `MEDIA_BASE_URL`), `active` |
 | `ProductVariant` | Varian produk (mis. ukuran) | unique `[productId, name]`, `sortOrder` |
-| `OutletProduct` | Harga & ketersediaan produk di satu outlet | `price`, `active`, `soldOutDate` (habis untuk tanggal bisnis itu, besoknya otomatis tersedia), unique `[outletId, productId]` |
-| `OutletProductVariant` | Harga varian di satu outlet | `price` **absolut** (menggantikan `OutletProduct.price`), `soldOutDate`, unique `[outletId, variantId]` |
+| `OutletProduct` | Harga & ketersediaan produk di satu outlet | `price`, `active`, `soldOutDate` (habis untuk tanggal bisnis itu, besoknya otomatis tersedia), `trackStock` + `stockQty` (CHECK ≥ 0), unique `[outletId, productId]` |
+| `OutletProductVariant` | Harga varian di satu outlet | `price` **absolut** (menggantikan `OutletProduct.price`), `soldOutDate`, `trackStock` + `stockQty`, unique `[outletId, variantId]` |
+| `StockMovement` | Riwayat stok, append-only | `type` (`SALE`/`RETURN`/`RESTOCK`/`WASTE`/`CORRECTION`), `quantity` (bertanda), `balanceAfter`, `reason`, `orderId`, `createdById`. Lihat [37](37-stok.md) |
 | `ModifierGroup` | Grup tambahan (mis. level gula) | `minSelection`, `maxSelection`, `required` |
 | `ModifierOption` | Opsi dalam grup | `priceAdjustment` (sama untuk semua outlet) |
 | `ProductModifierGroup` | Grup modifier yang terpasang di produk | unique `[productId, modifierGroupId]`, `sortOrder` |
@@ -332,6 +333,7 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261210084721_subscription_invoice` | Tabel `SubscriptionInvoice` dan `InvoiceCounter`, kolom `method` di `SubscriptionPayment` |
 | `20261218000000_piti_sub_merchants` | Tabel `PitiSubMerchant` |
 | `20261228000000_payment_gateway_merchant` | `gatewayMerchantId` di `Payment` (mitra penerima dana) |
+| `20261228100000_finished_goods_stock` | Tabel `StockMovement`, `trackStock`/`stockQty` di `OutletProduct` dan `OutletProductVariant` (+ CHECK ≥ 0), `stockHeld` di `OrderItem`, index `Order(status, updatedAt)` |
 | `20261209120000_product_image_key` | `Product.imageUrl` (URL bebas) diganti `imageKey` (key file foto di storage). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
 
 ### Jangan lupa `prisma generate`

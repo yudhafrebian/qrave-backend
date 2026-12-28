@@ -464,6 +464,10 @@ Semua: OWNER/ADMIN business.
 | PUT | `/outlets/:outletId/variants/:variantId/price` | MANAGER | Atur harga & aktif varian di outlet | [23](23-katalog-menu.md) |
 | PUT | `/outlets/:outletId/products/:productId/sold-out` | MANAGER/CASHIER/KITCHEN_STAFF | Tandai produk habis hari ini / tersedia lagi | [23](23-katalog-menu.md) |
 | PUT | `/outlets/:outletId/variants/:variantId/sold-out` | MANAGER/CASHIER/KITCHEN_STAFF | Tandai varian habis hari ini / tersedia lagi | [23](23-katalog-menu.md) |
+| GET | `/outlets/:outletId/stock` | MANAGER/CASHIER/KITCHEN_STAFF | Daftar sisa stok (`?tracked=true\|false`) | [37](37-stok.md) |
+| PUT | `/outlets/:outletId/stock/tracking` | MANAGER | Mulai / berhenti melacak stok produk atau varian | [37](37-stok.md) |
+| GET | `/outlets/:outletId/stock/movements` | MANAGER | Riwayat stok (`page`, `pageSize`, `productId`, `variantId`, `type`) | [37](37-stok.md) |
+| POST | `/outlets/:outletId/stock/movements` | MANAGER | Barang masuk, terbuang, atau koreksi (`Idempotency-Key` didukung) | [37](37-stok.md) |
 
 ### Meja & QR
 
