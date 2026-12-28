@@ -330,6 +330,8 @@ Kalau nilai enum diganti langsung di skema, Prisma membuat migrasi "hapus nilai 
 | `20261208062044_account_deletion` | `deletionRequestedAt`/`deletionScheduledAt`/`deletedAt` (+ index) di `User`, `closedAt` di `Business` + CHECK `Business_closed_inactive_check`, `OtpPurpose` `ACCOUNT_DELETION` & `BUSINESS_CLOSE` |
 | `20261208100000_order_outlet_created_index` | Index `Order(outletId, createdAt)` untuk daftar order kasir tanpa filter status (temuan [load test](34-load-test.md)) |
 | `20261210084721_subscription_invoice` | Tabel `SubscriptionInvoice` dan `InvoiceCounter`, kolom `method` di `SubscriptionPayment` |
+| `20261218000000_piti_sub_merchants` | Tabel `PitiSubMerchant` |
+| `20261228000000_payment_gateway_merchant` | `gatewayMerchantId` di `Payment` (mitra penerima dana) |
 | `20261209120000_product_image_key` | `Product.imageUrl` (URL bebas) diganti `imageKey` (key file foto di storage). Lihat [23 · Foto produk](23-katalog-menu.md#foto-produk) |
 
 ### Jangan lupa `prisma generate`

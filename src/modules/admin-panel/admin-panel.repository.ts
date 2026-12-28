@@ -236,6 +236,7 @@ const needsRefundSelect = {
   method: true,
   provider: true,
   providerReference: true,
+  gatewayMerchantId: true, // refund dilakukan di merchant ini (dashboard Piti)
   notes: true,
   refundRequiredAt: true,
   refundedAt: true,

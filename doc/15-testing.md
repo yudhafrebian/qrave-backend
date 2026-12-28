@@ -167,7 +167,7 @@ Bagian Qrave:
 | `catalog.test.ts`, `table.test.ts`, `sold-out.test.ts` | Katalog, harga per outlet, menu, meja & QR publik, tanda habis produk & varian, item tidak tersedia, refund tunai |
 | `order.test.ts`, `order.pricing.test.ts`, `payment.test.ts`, `kitchen.test.ts` | Order POS & QR, perhitungan pajak/service, status, pembayaran manual & refund, layar dapur |
 | `online-payment.test.ts`, `doku.test.ts`, `piti.test.ts`, `lib.test.ts` | Bayar online order QR (Midtrans), adapter DOKU dan Piti (signature dihitung ulang dari spesifikasi; Piti: checkout + Idempotency-Key, webhook payment/refund, polling, langganan + invoice), antrean perlu refund, helper |
-| `piti-sub-merchant.test.ts` | Onboarding mitra Piti (mock sesuai OpenAPI): buat merchant + idempotency, akses OWNER, verifikasi/rekening/dokumen/submit, `terms_required`, sinkronisasi status & `review_note`, tautan ulang PKS, webhook `merchant.*`, pemetaan error Piti |
+| `piti-sub-merchant.test.ts` | Onboarding mitra Piti (mock sesuai OpenAPI): buat merchant + idempotency, akses OWNER, verifikasi/rekening/dokumen/tautan swafoto/submit, `terms_required`, sinkronisasi status & `review_note`, tautan ulang PKS, webhook `merchant.*`, pemetaan error Piti |
 | `scaling.test.ts` | Kunci job antar instance (`withLock`, dengan Redis tiruan) dan health check dengan/tanpa Redis |
 | `idempotency.test.ts` | `Idempotency-Key`: kirim ulang order POS/QR, pembayaran, refund tunai; request paralel; key dipakai ulang dengan isi beda; request gagal tidak disimpan; pembersihan 7 hari |
 | `shift.test.ts` | Buka shift (satu per outlet, paralel), hitung buta, wajib shift untuk tunai, rekap kas sistem, tutup + selisih, refund di shift berikutnya |

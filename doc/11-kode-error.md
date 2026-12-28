@@ -156,7 +156,7 @@ Kode di bawah berasal dari modul domain Qrave (`src/modules/*`, `src/lib/*`, `sr
 | 409 | `insufficient_drawer_cash` | Kas keluar melebihi kas sistem di laci (`fields.amount` = `maximum_<kas>`) | Kas keluar |
 | 409 | `order_not_printable` | Struk untuk order batal tanpa pembayaran; slip dapur untuk order `CANCELLED`/`PENDING_PAYMENT` (`fields.status`) | [31](31-struk-cetak.md) |
 | 409 | `order_would_be_empty` | Semua item yang tersisa akan terhapus | `void-items` untuk seluruh item; pakai cancel order |
-| 503 | `payment_gateway_unavailable` | Gateway belum dikonfigurasi | Checkout langganan, bayar online, atau webhook untuk gateway yang tidak dikenal / env-nya kosong |
+| 503 | `payment_gateway_unavailable` | Gateway belum dikonfigurasi | Checkout langganan, bayar online, atau webhook untuk gateway yang tidak dikenal / env-nya kosong. Juga bayar online lewat Piti saat business belum punya mitra `live` |
 | 502 | `payment_gateway_error` | Request ke gateway gagal | Gateway membalas error. Detail hanya di log server |
 | 401 | `invalid_signature` | Signature webhook tidak cocok | `POST /webhooks/midtrans` dan `/webhooks/doku` dengan signature salah |
 | 400 | `validation_failed` | Body webhook tidak sesuai format | Body notifikasi gateway tidak lolos validasi |

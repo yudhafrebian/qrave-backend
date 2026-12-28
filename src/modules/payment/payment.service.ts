@@ -11,7 +11,6 @@ import {
 } from "../../lib/idempotency";
 import { logger } from "../../lib/logger";
 import {
-  getActiveGateway,
   getGateway,
   toGatewayReference,
   type GatewayStatus,
@@ -21,6 +20,7 @@ import { repriceOrder } from "../order/order.pricing";
 import { ensureFound } from "../../lib/tenant-guard";
 import { getEntitlement } from "../plan/plan.service";
 import { resolvePublicTable } from "../table/table.service";
+import { resolveOrderCheckout } from "../piti-sub-merchant/order-merchant";
 import { emitToCashier } from "../../realtime/socket";
 import { currentShiftId, requireOpenShift } from "../shift/shift.service";
 import {
@@ -467,8 +467,9 @@ export const startOnlinePayment = async (
       "Online payment is not available, please pay at the cashier",
     );
   }
-  // 503 bila belum dikonfigurasi atau dimatikan (PAYMENT_GATEWAY_ORDER=none).
-  const gateway = getActiveGateway("order");
+  // 503 bila belum dikonfigurasi, dimatikan (PAYMENT_GATEWAY_ORDER=none), atau gateway-nya
+  // mewajibkan mitra (Piti) sedangkan business ini belum punya mitra yang live.
+  const { gateway, merchantId } = await resolveOrderCheckout(outlet.businessId);
 
   const now = new Date();
   const prepared = await prisma.$transaction(async (tx) => {
@@ -505,6 +506,7 @@ export const startOnlinePayment = async (
       status: "PENDING",
       amount: order.total,
       provider: gateway.name,
+      gatewayMerchantId: merchantId,
       expiresAt: new Date(now.getTime() + ONLINE_CHECKOUT_MINUTES * 60 * 1000),
     });
     await writeAudit(tx, {
@@ -530,6 +532,7 @@ export const startOnlinePayment = async (
       itemName: `${table.outlet.name} - ${orderNumber}`,
       startAt: now,
       expiryMinutes: ONLINE_CHECKOUT_MINUTES,
+      merchantId,
     });
     const saved = await repo.updatePayment(prisma, payment.id, {
       checkoutToken: checkout.token,
@@ -617,12 +620,16 @@ export const applyOrderGatewayResult = async (
         method: gw.method ?? "OTHER",
       });
 
-      await creditOnlinePayment(tx, {
-        id: payment.id,
-        outletId,
-        amount: payment.amount,
-        reference: order.orderNumber,
-      });
+      // Dana sub-merchant dicairkan gateway langsung ke restoran. Mengkreditkan saldo juga
+      // berarti Qrave membayar dua kali. Refund-nya otomatis tidak mendebit (tidak ada kredit).
+      if (!payment.gatewayMerchantId) {
+        await creditOnlinePayment(tx, {
+          id: payment.id,
+          outletId,
+          amount: payment.amount,
+          reference: order.orderNumber,
+        });
+      }
 
       await repo.placePendingOrder(tx, orderId);
       await createTicketForOrder(tx, outletId, orderId);
@@ -684,10 +691,15 @@ export const applyOrderGatewayResult = async (
   if (changed) await publishOrderTickets(changed.outletId, changed.orderId);
 };
 
+// Untuk webhook: merchant tempat checkout dibuat (null = akun Qrave / payment tidak ada).
+export const getOrderPaymentMerchantId = async (paymentId: string) =>
+  (await repo.findPaymentById(prisma, paymentId))?.gatewayMerchantId ?? null;
+
 // Cadangan bila webhook belum/tidak sampai.
 const syncOnlinePayment = async (payment: {
   id: string;
   provider: string | null;
+  gatewayMerchantId: string | null;
   expiresAt: Date | null;
 }) => {
   if (!payment.provider) return;
@@ -695,6 +707,7 @@ const syncOnlinePayment = async (payment: {
     // Gateway tempat transaksi ini dibuat, bukan gateway aktif sekarang.
     const gw = await getGateway(payment.provider).getStatus(
       toGatewayReference("order", payment.id),
+      payment.gatewayMerchantId,
     );
     if (gw) return await applyOrderGatewayResult(payment.id, gw);
 
@@ -732,6 +745,8 @@ export const getOnlinePaymentStatus = async (
   const order = ensureFound(
     await repo.findOrder(prisma, table.outlet.id, orderId),
   );
+  // Endpoint publik: id merchant tidak perlu diketahui pelanggan.
+  const { gatewayMerchantId: _merchant, ...publicPayment } = payment ?? {};
   return {
     order: {
       id: order.id,
@@ -739,7 +754,7 @@ export const getOnlinePaymentStatus = async (
       status: order.status,
       total: order.total,
     },
-    payment,
+    payment: payment ? publicPayment : null,
   };
 };
 

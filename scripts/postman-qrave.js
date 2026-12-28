@@ -1640,6 +1640,10 @@ const folders = (req) => {
           description: "Pilih file di Postman, isi pitiDocumentKind sesuai jenis dokumen. Maksimal 5 MB (akta maksimal 15 MB). Qrave meneruskan bytes mentah ke Piti dengan kind di query dan nama file di X-Filename.",
           code: 201,
         }),
+        r("5b. Kirim tautan swafoto (perorangan)", "POST", `${B}/piti/sub-merchants/{{subMerchantId}}/verification/selfie-link`, {
+          body: { email: "{{partnerOwnerEmail}}" },
+          description: "Hanya untuk business_type individual. Piti mengirim email berisi tautan kamera (7 hari, sekali pakai) ke pemilik mitra. Swafoto tidak bisa di-upload sebagai file.",
+        }),
         r("6. Submit verifikasi ke Piti", "POST", `${B}/piti/sub-merchants/{{subMerchantId}}/submit`, {
           body: { consent: true },
           description: "Body default {consent:true}. Jika Piti membalas terms_required, tambahkan acceptTerms sesuai versi terms Piti; sertakan ownerEmail bila Piti meminta email pemilik untuk konfirmasi terms.",

@@ -250,7 +250,7 @@ Kalau QR lama bocor, misalnya difoto pelanggan lalu dipakai dari luar restoran. 
 }
 ```
 
-Isi `menu` sama persis dengan `GET /outlets/:outletId/menu`. `onlinePayment` = paket punya fitur `onlinePayment` **dan** gateway order aktif (`PAYMENT_GATEWAY_ORDER` bukan `none`, kredensial terisi). `false` → frontend menyembunyikan "Bayar online" dan menampilkan "Bayar di kasir".
+Isi `menu` sama persis dengan `GET /outlets/:outletId/menu`. `onlinePayment` = paket punya fitur `onlinePayment` **dan** gateway order aktif (`PAYMENT_GATEWAY_ORDER` bukan `none`, kredensial terisi; untuk `piti`, business juga harus punya mitra `live`). `false` → frontend menyembunyikan "Bayar online" dan menampilkan "Bayar di kasir".
 
 Fungsi `resolvePublicTable()` di `table.service.ts` menjawab **404** kalau salah satu kondisi ini terjadi:
 

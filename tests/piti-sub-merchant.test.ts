@@ -18,7 +18,8 @@ type Merchant = {
   display_name: string;
   status: "sandbox" | "live" | "suspended";
   verification_status: "draft" | "submitted" | "approved" | "rejected";
-  agreement?: { status: "parent_to_sign" | "to_sign" | "signed" } | null;
+  nmid?: string | null;
+  agreement?: { status: "parent_to_sign" | "to_sign" | "signed"; signer_email?: string; link_expires_at?: string } | null;
 };
 
 type VerificationState = {
@@ -120,11 +121,15 @@ beforeEach(async () => {
         const next = responses.shift()!;
         return json(next.status, next.body);
       }
-      if (v.missing.length) return json(200, { object: "merchant_verification", merchant_id: merchant.id, ...v });
+      if (v.missing.length) return json(400, { error: { code: "kyc_incomplete", message: `Missing: ${v.missing.join(", ")}` } });
       v.status = "submitted";
       v.missing = [];
       merchant.verification_status = "submitted";
       return json(200, { object: "merchant_verification", merchant_id: merchant.id, ...v });
+    }
+    if (sub === "verification/selfie-link" && init?.method === "POST") {
+      if (v.business_type !== "individual") return json(400, { error: { code: "invalid_request", message: "Not an individual" } });
+      return json(201, { object: "selfie_link", purpose: "owner", email: body.email, expires_at: "2027-01-04T03:00:00Z" });
     }
     if (sub === "agreement/sign-link" && init?.method === "POST") {
       merchant.agreement = { status: "to_sign" };
@@ -162,7 +167,7 @@ const createMerchant = async (owner: ReturnType<typeof agent>, P: string, key = 
 
 describe("sub-merchant Piti: buat & akses", () => {
   it("OWNER membuat merchant mandiri; Idempotency-Key diteruskan; replay mengembalikan baris yang sama", async () => {
-    const { owner, P } = await setup();
+    const { owner, P, businessId } = await setup();
 
     const res = await owner.post(P).set("Idempotency-Key", "idem-key-12345678").send(createInput);
     expect(res.status).toBe(201);
@@ -172,7 +177,7 @@ describe("sub-merchant Piti: buat & akses", () => {
     expect(call.method).toBe("POST");
     expect(call.url.pathname).toBe("/v1/merchants");
     expect(call.headers.Authorization).toBe(`Bearer ${LIVE_KEY}`);
-    expect(call.headers["Idempotency-Key"]).toBe("idem-key-12345678");
+    expect(call.headers["Idempotency-Key"]).toBe(`${businessId}:idem-key-12345678`);
     expect(call.body).toEqual({ kind: "mandiri", name: createInput.name, display_name: createInput.displayName, owner: createInput.owner });
 
     const replay = await owner.post(P).set("Idempotency-Key", "idem-key-12345678").send(createInput);
@@ -183,6 +188,21 @@ describe("sub-merchant Piti: buat & akses", () => {
     const conflict = await owner.post(P).set("Idempotency-Key", "idem-key-12345678").send({ ...createInput, name: "Nama Lain" });
     expect(conflict.status).toBe(422);
     expect(conflict.body.error.code).toBe("idempotency_conflict");
+  });
+
+  it("satu mitra per business: pembuatan kedua 409, juga setelah ditolak; request bersamaan hanya membuat satu", async () => {
+    const { owner, P } = await setup();
+    const both = await Promise.all(
+      ["idem-key-aaaaaaaa", "idem-key-bbbbbbbb"].map((key) => owner.post(P).set("Idempotency-Key", key).send(createInput)),
+    );
+    expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(merchants.size).toBe(1);
+
+    await prisma.pitiSubMerchant.updateMany({ data: { status: "rejected" } });
+    const again = await owner.post(P).set("Idempotency-Key", "idem-key-cccccccc").send({ ...createInput, name: "Nama Lain" });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe("sub_merchant_already_exists");
+    expect(merchants.size).toBe(1);
   });
 
   it("butuh Idempotency-Key, consent true, dan kunci live", async () => {
@@ -284,8 +304,32 @@ describe("sub-merchant Piti: verifikasi, rekening, dokumen, submit", () => {
     const badKind = await owner.post(`${P}/${id}/documents`).field("kind", "paspor").attach("file", pdf, "ktp.pdf");
     expect(badKind.status).toBe(400);
 
+    // Piti menolak swafoto sebagai file (camera_required), jadi tidak diteruskan.
+    const before = requests.length;
+    const selfie = await owner.post(`${P}/${id}/documents`).field("kind", "selfie").attach("file", pdf, "selfie.pdf");
+    expect(selfie.status).toBe(400);
+    expect(requests).toHaveLength(before);
+
     const tooBig = await owner.post(`${P}/${id}/documents`).field("kind", "ktp").attach("file", Buffer.concat([Buffer.from("%PDF-"), Buffer.alloc(5 * 1024 * 1024)]), "ktp.pdf");
     expect(tooBig.status).toBe(413);
+  });
+
+  it("selfie-link: email diteruskan ke Piti; bukan perorangan → 400; email wajib; hanya OWNER", async () => {
+    const { owner, staff, P } = await setup();
+    const id = await createMerchant(owner, P);
+    const url = `${P}/${id}/verification/selfie-link`;
+
+    expect((await owner.post(url).send({ email: "sari@warung.test" })).status).toBe(400);
+    await owner.patch(`${P}/${id}/verification`).send({ business_type: "individual" });
+
+    const res = await owner.post(url).send({ email: "sari@warung.test" });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ email: "sari@warung.test", expiresAt: "2027-01-04T03:00:00Z" });
+    expect(requests.at(-1)!.url.pathname).toBe("/v1/merchants/mch_1/verification/selfie-link");
+    expect(requests.at(-1)!.body).toEqual({ email: "sari@warung.test" });
+
+    expect((await owner.post(url).send({})).status).toBe(400);
+    expect((await staff.post(url).send({ email: "sari@warung.test" })).status).toBe(403);
   });
 
   it("submit: missing → 422; terms_required → 400 dengan kode Piti; sukses → submitted", async () => {
@@ -314,7 +358,7 @@ describe("sub-merchant Piti: verifikasi, rekening, dokumen, submit", () => {
     expect(ok.body.data.status).toBe("submitted");
     expect(ok.body.data.verification.status).toBe("submitted");
     expect(requests.at(-1)!.body).toEqual({ accept_terms: "2026-01", owner_email: "budi@mitra.test" });
-    expect(requests.at(-1)!.headers["Idempotency-Key"]).toBe(`submit-${id}`);
+    expect(requests.at(-1)!.headers["Idempotency-Key"]).toBeUndefined();
   });
 });
 
@@ -351,9 +395,29 @@ describe("sub-merchant Piti: sinkronisasi detail & webhook", () => {
     expect(approved.body.data.verificationStatus).toBe("approved");
     expect(approved.body.data.verificationNote).toBeNull();
 
-    merchants.get(row.pitiMerchantId)!.status = "live";
+    Object.assign(merchants.get(row.pitiMerchantId)!, {
+      status: "live",
+      nmid: "ID1020300040",
+      agreement: { status: "signed", signer_email: "budi@mitra.test", link_expires_at: "2027-01-27T00:00:00Z" },
+    });
     const live = await owner.get(`${P}/${id}`);
     expect(live.body.data.status).toBe("live");
+    expect(live.body.data.nmid).toBe("ID1020300040");
+    expect(live.body.data.agreement).toMatchObject({ status: "signed", signerEmail: "budi@mitra.test", linkExpiresAt: "2027-01-27T00:00:00Z" });
+  });
+
+  it("GET verification ikut memperbarui status, tanpa menurunkan merchant yang sudah live", async () => {
+    const { owner, P } = await setup();
+    const id = await createMerchant(owner, P);
+    const v = verifications.get("mch_1")!;
+
+    v.status = "rejected";
+    expect((await owner.get(`${P}/${id}/verification`)).body.data.status).toBe("rejected");
+
+    v.status = "approved";
+    merchants.get("mch_1")!.status = "live";
+    await owner.get(`${P}/${id}`);
+    expect((await owner.get(`${P}/${id}/verification`)).body.data.status).toBe("live");
   });
 
   it("kirim ulang tautan tanda tangan PKS dan perbarui status agreement", async () => {
@@ -386,26 +450,42 @@ describe("sub-merchant Piti: sinkronisasi detail & webhook", () => {
     const badSig = await send({ type: "merchant.live", data: { id: row.pitiMerchantId } }, "whsec_wrong");
     expect(badSig.status).toBe(401);
 
+    const merchant = merchants.get(row.pitiMerchantId)!;
+    const v = verifications.get(row.pitiMerchantId)!;
+
+    v.status = "approved";
     expect((await send({ type: "merchant.verification.approved", data: { id: row.pitiMerchantId } })).status).toBe(200);
     expect((await prisma.pitiSubMerchant.findUniqueOrThrow({ where: { id } })).verificationStatus).toBe("approved");
 
+    v.status = "rejected";
+    v.review_note = "NPWP tidak terbaca";
     expect((await send({ type: "merchant.verification.rejected", data: { id: row.pitiMerchantId, note: "NPWP tidak terbaca" } })).status).toBe(200);
     let updated = await prisma.pitiSubMerchant.findUniqueOrThrow({ where: { id } });
     expect(updated.verificationStatus).toBe("rejected");
     expect(updated.status).toBe("rejected");
     expect(updated.verificationNote).toBe("NPWP tidak terbaca");
 
+    v.status = "approved";
+    v.review_note = null;
+    merchant.agreement = { status: "signed" };
+    merchant.status = "live";
     expect((await send({ type: "merchant.agreement.signed", data: { id: row.pitiMerchantId } })).status).toBe(200);
     expect((await send({ type: "merchant.live", data: { id: row.pitiMerchantId } })).status).toBe(200);
     updated = await prisma.pitiSubMerchant.findUniqueOrThrow({ where: { id } });
     expect(updated.agreementStatus).toBe("signed");
     expect(updated.status).toBe("live");
 
+    // Event lama yang datang terlambat tidak menimpa keadaan terbaru.
+    expect((await send({ type: "merchant.verification.rejected", data: { id: row.pitiMerchantId, note: "lama" } })).status).toBe(200);
+    updated = await prisma.pitiSubMerchant.findUniqueOrThrow({ where: { id } });
+    expect(updated.status).toBe("live");
+    expect(updated.verificationNote).toBeNull();
+
     // Merchant tak dikenal diabaikan (200), id bukan string juga aman.
     expect((await send({ type: "merchant.live", data: { id: "mch_unknown" } })).status).toBe(200);
   });
 
-  it("Piti 500 → 502; 429 → 429", async () => {
+  it("Piti 500 → 502; 429 → 429; 413 → 413", async () => {
     const { owner, P } = await setup();
     const id = await createMerchant(owner, P);
     const row = await prisma.pitiSubMerchant.findUniqueOrThrow({ where: { id } });
@@ -419,5 +499,10 @@ describe("sub-merchant Piti: sinkronisasi detail & webhook", () => {
     responses.push({ status: 429, body: { error: { code: "rate_limited", message: "slow down" } } });
     const limited = await owner.post(`${P}/${id}/submit`).send({ consent: true });
     expect(limited.status).toBe(429);
+
+    responses.push({ status: 413, body: { error: { code: "image_too_large", message: "too large" } } });
+    const large = await owner.post(`${P}/${id}/submit`).send({ consent: true });
+    expect(large.status).toBe(413);
+    expect(large.body.error.fields.piti).toEqual(["image_too_large"]);
   });
 });

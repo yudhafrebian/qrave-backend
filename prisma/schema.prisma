@@ -926,6 +926,8 @@ model Payment {
   // Informasi dari payment gateway.
   provider          String?
   providerReference String?
+  // Merchant penerima dana di gateway (sub-merchant Piti). null = dana masuk ke akun Qrave.
+  gatewayMerchantId String?
   paidAt            DateTime?
   expiresAt         DateTime?
   notes             String?

@@ -32,7 +32,7 @@ const secretKey = () => {
 const call = async (
   method: "GET" | "POST",
   path: string,
-  opts: { body?: unknown; idempotencyKey?: string } = {},
+  opts: { body?: unknown; idempotencyKey?: string; merchantId?: string | null } = {},
 ) => {
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
@@ -41,6 +41,8 @@ const call = async (
       Accept: "application/json",
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : {}),
+      // Bertindak atas nama sub-merchant: payment & dananya milik merchant itu.
+      ...(opts.merchantId ? { "Piti-Merchant": opts.merchantId } : {}),
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -137,6 +139,7 @@ const safeEqualHex = (a: string, b: string) => {
 // Hanya bagian yang dipakai. Status TIDAK diambil dari sini: service memanggil getStatus().
 const eventSchema = z.object({
   type: z.string().min(1),
+  business_id: z.string().nullish(), // Multi-Merchant: merchant pemilik event
   data: z.object({
     reference: z.string().optional(),
     payment_id: z.string().optional(),
@@ -148,11 +151,15 @@ export const pitiGateway: PaymentGateway = {
 
   isConfigured: () => Boolean(env.PITI_SECRET_KEY),
 
+  // Akun Piti Qrave terdaftar untuk langganan; uang order harus ke mitra restorannya.
+  requiresOrderMerchant: true,
+
   async createCheckout(input: CheckoutInput) {
     const { res, data } = await call("POST", "/v1/payments", {
       // Satu reference = satu checkout Qrave, jadi aman dipakai sebagai key:
       // request yang terkirim ulang tidak membuat payment kedua.
       idempotencyKey: input.reference,
+      merchantId: input.merchantId,
       body: {
         amount: input.amount.toNumber(), // IDR, bilangan bulat
         reference: input.reference,
@@ -171,9 +178,9 @@ export const pitiGateway: PaymentGateway = {
     return { token: null, url };
   },
 
-  async getStatus(reference: string) {
+  async getStatus(reference: string, merchantId?: string | null) {
     const query = new URLSearchParams({ reference, limit: "10" });
-    const { res, data } = await call("GET", `/v1/payments?${query}`);
+    const { res, data } = await call("GET", `/v1/payments?${query}`, { merchantId });
     if (!res.ok || !Array.isArray(data?.data))
       throw gatewayError(NAME, { status: res.status, body: data });
 
@@ -215,16 +222,17 @@ export const pitiGateway: PaymentGateway = {
         "Invalid Data",
       );
     }
-    const { type, data } = parsed.data;
+    const { type, data, business_id: businessId } = parsed.data;
 
     if (type.startsWith("payment.") && data.reference) return data.reference;
 
     // Event refund hanya membawa payment_id → ambil reference dari payment-nya.
     if (type.startsWith("refund.") && data.payment_id) {
-      const { res, data: payment } = await call(
-        "GET",
-        `/v1/payments/${encodeURIComponent(data.payment_id)}`,
-      );
+      const path = `/v1/payments/${encodeURIComponent(data.payment_id)}`;
+      let { res, data: payment } = await call("GET", path);
+      // Payment milik sub-merchant tidak terlihat oleh akun induk (404) tanpa header-nya.
+      if (res.status === 404 && businessId)
+        ({ res, data: payment } = await call("GET", path, { merchantId: businessId }));
       if (!res.ok || typeof payment?.reference !== "string")
         throw gatewayError(NAME, { status: res.status, body: payment });
       return payment.reference;

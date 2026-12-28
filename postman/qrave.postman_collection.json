@@ -9315,6 +9315,40 @@
           ]
         },
         {
+          "name": "5b. Kirim tautan swafoto (perorangan)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/piti/sub-merchants/{{subMerchantId}}/verification/selfie-link",
+            "description": "Hanya untuk business_type individual. Piti mengirim email berisi tautan kamera (7 hari, sekali pakai) ke pemilik mitra. Swafoto tidak bisa di-upload sebagai file.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{partnerOwnerEmail}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "6. Submit verifikasi ke Piti",
           "request": {
             "method": "POST",

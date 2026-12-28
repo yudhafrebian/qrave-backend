@@ -408,6 +408,7 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | PATCH | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification` | OWNER | Kirim/perbarui data verifikasi ke Piti |
 | PUT | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/payout-account` | OWNER | Kirim rekening pencairan ke Piti |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/documents` | OWNER | Upload dokumen verifikasi (multipart: file `file` + teks `kind`; 5 MB, `akta` 15 MB) |
+| POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/verification/selfie-link` | OWNER | Kirim tautan kamera swafoto ke email pemilik mitra perorangan (`email` wajib) |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/submit` | OWNER | Ajukan verifikasi ke Piti (`consent: true`) |
 | POST | `/businesses/:businessId/piti/sub-merchants/:subMerchantId/agreement/sign-link` | OWNER | Kirim ulang tautan tanda tangan PKS mitra (`name`, `email` opsional) |
 

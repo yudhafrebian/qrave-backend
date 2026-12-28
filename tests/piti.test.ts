@@ -18,7 +18,9 @@ type PitiPayment = {
   status: string;
   method: string;
   refunded_amount: number;
+  merchant?: string; // sub-merchant pemilik; undefined = akun induk (Qrave)
 };
+const MERCHANT = "mch_kopi_senja";
 const payments = new Map<string, PitiPayment>(); // key: id
 const requests: { method: string; url: URL; headers: Record<string, string>; body: any }[] = [];
 const fetchMock = jest.spyOn(global, "fetch");
@@ -50,29 +52,36 @@ beforeEach(async () => {
     if (url.origin !== "https://pay.piti.id") return json(500, {});
     if (headers.Authorization !== `Bearer ${KEY}`) return json(401, { error: { code: "unauthorized" } });
 
+    // Seperti Piti: tanpa header hanya terlihat payment akun induk, dengan header hanya milik merchant itu.
+    const merchant = headers["Piti-Merchant"];
     if (url.pathname === "/v1/payments" && init?.method === "POST") {
       const id = `pay_${payments.size + 1}`;
-      payments.set(id, { id, reference: body.reference, amount: body.amount, status: "pending", method: "any", refunded_amount: 0 });
+      payments.set(id, { id, reference: body.reference, amount: body.amount, status: "pending", method: "any", refunded_amount: 0, merchant });
       return json(201, { id, object: "payment", status: "pending", checkout_url: `https://pay.piti.id/pay/${id}` });
     }
     if (url.pathname === "/v1/payments") {
       const ref = url.searchParams.get("reference");
-      return json(200, { object: "list", data: [...payments.values()].filter((p) => p.reference === ref), has_more: false });
+      return json(200, { object: "list", data: [...payments.values()].filter((p) => p.reference === ref && p.merchant === merchant), has_more: false });
     }
     const id = url.pathname.split("/v1/payments/")[1]!;
     const p = payments.get(id);
-    return p ? json(200, { object: "payment", ...p }) : json(404, { error: { code: "not_found" } });
+    return p && p.merchant === merchant ? json(200, { object: "payment", ...p }) : json(404, { error: { code: "not_found" } });
   });
 });
 
 const priceId = async (code: string, interval: "MONTHLY" | "YEARLY") =>
   (await prisma.planPrice.findFirstOrThrow({ where: { plan: { code }, interval } })).id;
 
-const setup = async () => {
-  await createUser({ email: "owner@test.com" });
+const setup = async (merchantStatus: string | null = "live") => {
+  const user = await createUser({ email: "owner@test.com" });
   const { agent: owner } = await loginAs("owner@test.com");
   const businessId = (await owner.post("/api/v1/businesses").send({ name: "Kopi Senja" })).body.data.id as string;
   await setPlan(businessId, "BASIC");
+  if (merchantStatus) {
+    await prisma.pitiSubMerchant.create({
+      data: { businessId, createdById: user.id, idempotencyKey: "k", requestHash: "h", pitiMerchantId: MERCHANT, name: "PT Kopi", displayName: "Kopi Senja", status: merchantStatus },
+    });
+  }
   const B = `/api/v1/businesses/${businessId}`;
   const outletId = (await owner.post(`${B}/outlets`).send({ name: "Pusat", code: "PST" })).body.data.id as string;
   await openShift(outletId);
@@ -87,14 +96,14 @@ const setup = async () => {
     const res = await agent().post(`${P}/orders/${orderId}/pay`);
     return { orderId, res, paymentId: res.body.data?.paymentId as string };
   };
-  return { owner, businessId, B, O, P, payNewOrder };
+  return { owner, businessId, outletId, B, O, P, payNewOrder };
 };
 
 const byReference = (reference: string) => [...payments.values()].find((p) => p.reference === reference)!;
 
 // Event seperti dari Piti: body mentah ditandatangani apa adanya.
 const sendEvent = (
-  event: { type: string; data: Record<string, unknown> },
+  event: { type: string; business_id?: string; data: Record<string, unknown> },
   opts: { secret?: string; t?: number; tamper?: boolean; noSignature?: boolean } = {},
 ) => {
   const body = JSON.stringify({ id: `evt_${Date.now()}`, object: "event", mode: "test", created_at: new Date().toISOString(), ...event });
@@ -188,6 +197,57 @@ describe("checkout & webhook Piti (order QR)", () => {
   });
 });
 
+describe("order atas nama sub-merchant (Piti-Merchant)", () => {
+  it("checkout & cek status memakai merchant milik business; saldo outlet tidak bertambah; id merchant tidak bocor", async () => {
+    const s = await setup();
+    const { orderId, paymentId } = await s.payNewOrder();
+    expect(requests.find((r) => r.method === "POST")!.headers["Piti-Merchant"]).toBe(MERCHANT);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).gatewayMerchantId).toBe(MERCHANT);
+
+    const p = byReference(`PAY-${paymentId}`);
+    Object.assign(p, { status: "paid", method: "qris" });
+    expect((await paidEvent(p)).status).toBe(200);
+    expect(requests.at(-1)!.headers["Piti-Merchant"]).toBe(MERCHANT);
+
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("PAID");
+    expect(await prisma.outletBalanceTransaction.count()).toBe(0);
+    const balance = (await s.owner.get(`${s.O}/balance`)).body.data;
+    expect(Number(balance.pendingBalance) + Number(balance.availableBalance)).toBe(0);
+
+    const status = await agent().get(`${s.P}/orders/${orderId}/payment`);
+    expect(status.body.data.payment.status).toBe("PAID");
+    expect(JSON.stringify(status.body)).not.toContain(MERCHANT);
+  });
+
+  it("refund.succeeded: payment dicari atas nama merchant (business_id) → REFUNDED, saldo tidak didebit", async () => {
+    const s = await setup();
+    const { orderId, paymentId } = await s.payNewOrder();
+    const p = byReference(`PAY-${paymentId}`);
+    Object.assign(p, { status: "paid", method: "qris" });
+    await paidEvent(p);
+
+    Object.assign(p, { status: "refunded", refunded_amount: 20000 });
+    const event = { type: "refund.succeeded", business_id: MERCHANT, data: { id: "rf_1", payment_id: p.id, status: "succeeded" } };
+    expect((await sendEvent(event)).status).toBe(200);
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("REFUNDED");
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe("CANCELLED");
+    expect(await prisma.outletBalanceTransaction.count()).toBe(0);
+  });
+
+  it.each([null, "draft", "submitted", "rejected", "suspended"])(
+    "mitra %s → 503 & onlinePayment false; tidak pernah jatuh ke akun Qrave",
+    async (status) => {
+      const s = await setup(status);
+      expect((await agent().get(s.P)).body.data.onlinePayment).toBe(false);
+      const { res } = await s.payNewOrder();
+      expect(res.status).toBe(503);
+      expect(res.body.error.code).toBe("payment_gateway_unavailable");
+      expect(requests).toHaveLength(0);
+      expect(await prisma.payment.count()).toBe(0);
+    },
+  );
+});
+
 describe("langganan via Piti", () => {
   it("checkout → payment.paid → paket aktif + invoice provider piti; refund.succeeded → REFUNDED", async () => {
     const s = await setup();
@@ -198,6 +258,7 @@ describe("langganan via Piti", () => {
     const { paymentId } = checkout.body.data;
     const p = byReference(`SUB-${paymentId}`);
     expect(p.amount).toBe(249000);
+    expect(p.merchant).toBeUndefined(); // uang langganan tetap ke akun Qrave
 
     Object.assign(p, { status: "paid", method: "qris" });
     expect((await paidEvent(p)).status).toBe(200);

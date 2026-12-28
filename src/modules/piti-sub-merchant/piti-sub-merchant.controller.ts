@@ -23,6 +23,9 @@ export const Verification = async (req: Request, res: Response) =>
 export const SignLink = async (req: Request, res: Response) =>
   res.status(200).send({ success: true, data: await service.resendSignLink(req.business!.id, parseIdOr404(req.params.subMerchantId), req.body) });
 
+export const SelfieLink = async (req: Request, res: Response) =>
+  res.status(200).send({ success: true, data: await service.sendSelfieLink(req.business!.id, parseIdOr404(req.params.subMerchantId), req.body) });
+
 export const UpdateVerification = async (req: Request, res: Response) =>
   res.status(200).send({ success: true, data: await service.updateVerification(req.business!.id, parseIdOr404(req.params.subMerchantId), req.body) });
 
@@ -32,7 +35,8 @@ export const UpdatePayoutAccount = async (req: Request, res: Response) =>
 export const UploadDocument = async (req: Request, res: Response) => {
   if (!req.file) throw new HttpError(400, "validation_failed", { file: ["required"] }, "Invalid Data");
   const kind = typeof req.body?.kind === "string" ? req.body.kind.trim().toLowerCase() : "";
-  const allowedKinds = ["ktp", "selfie", "selfie_pose", "npwp", "nib", "akta", "akta_perubahan", "sk_kemenkumham", "bank_book", "business_photo", "other"];
+  // selfie/selfie_pose hanya lewat kamera Piti (SelfieLink); business_photo hanya untuk cabang.
+  const allowedKinds = ["ktp", "npwp", "nib", "akta", "akta_perubahan", "sk_kemenkumham", "bank_book", "other"];
   if (!allowedKinds.includes(kind)) {
     throw new HttpError(400, "validation_failed", { kind: [`must be one of: ${allowedKinds.join(", ")}`] }, "Invalid Data");
   }

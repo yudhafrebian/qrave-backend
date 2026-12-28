@@ -6,7 +6,7 @@ import {
   type WebhookRequest,
 } from "../../lib/payment-gateway";
 import { applyGatewayResult } from "../billing/billing.service";
-import { applyOrderGatewayResult } from "../payment/payment.service";
+import { applyOrderGatewayResult, getOrderPaymentMerchantId } from "../payment/payment.service";
 import { applyWebhook as applyPitiSubMerchantWebhook } from "../piti-sub-merchant/piti-sub-merchant.service";
 
 const uuidSchema = z.uuid();
@@ -37,7 +37,9 @@ export const handleNotification = async (
   }
 
   // Jangan percaya isi body: ambil status asli dari gateway.
-  const gw = await gateway.getStatus(reference);
+  // Merchant diambil dari payment yang kita simpan, bukan dari body.
+  const merchantId = target.kind === "order" ? await getOrderPaymentMerchantId(target.id) : null;
+  const gw = await gateway.getStatus(reference, merchantId);
   if (!gw) {
     logger.warn(
       { gateway: gateway.name, reference },
