@@ -97,6 +97,65 @@ describe("pengaturan struk", () => {
   });
 });
 
+describe("pratinjau pengaturan struk", () => {
+  const preview = (s: Awaited<ReturnType<typeof setup>>, body: object, who = s.manager) =>
+    who.post(`${s.O}/receipt-setting/preview`).send(body);
+  const withoutTime = (text: string) => text.replace(/\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}/g, "<waktu>");
+
+  it("memakai isi form yang belum disimpan + identitas & pajak outlet; tidak menyimpan apa pun", async () => {
+    const s = await setup();
+    await s.manager.put(`${s.O}/receipt-setting`).send({ header: "Header lama" });
+    const audits = await prisma.auditLog.count();
+
+    const res = await preview(s, { header: "Buka 08.00-22.00", footer: "Terima kasih!", paperWidth: 80, taxId: "01.234" });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ paperWidth: 80, charsPerLine: 48, text: expect.any(String) });
+    const { text } = res.body.data;
+    for (const part of ["Kopi Senja", "Pusat", "Jl. Mawar No. 1", "Telp 0812345678", "NPWP 01.234", "Buka 08.00-22.00", "Terima kasih!"]) {
+      expect(text).toContain(part);
+    }
+    expect(text).not.toContain("Header lama");
+    expect(text).not.toContain("SALINAN");
+    // 2 x 25.000 + 10.000 = 60.000; service 3.000; PB1 6.300.
+    expect(lineOf(text, /^PB1 10%/)).toMatch(/6\.300$/);
+    expect(lineOf(text, /^TOTAL/)).toMatch(/69\.300$/);
+    expect(lineOf(text, /^Kembali/)).toMatch(/30\.700$/);
+    expect(Math.max(...text.split("\n").map((l: string) => l.length))).toBeLessThanOrEqual(48);
+
+    expect((await s.cashier.get(`${s.O}/receipt-setting`)).body.data).toMatchObject({ header: "Header lama", paperWidth: 58 });
+    expect(await prisma.auditLog.count()).toBe(audits);
+    expect(await prisma.order.count()).toBe(0);
+  });
+
+  it("tata letaknya sama dengan struk sungguhan", async () => {
+    const s = await setup();
+    const form = { header: "Halo", footer: "Sampai jumpa", paperWidth: 58, taxId: null };
+    await s.manager.put(`${s.O}/receipt-setting`).send(form);
+    const order = await s.posOrder();
+    await s.payCash(order.id, 100000);
+    const real = withoutTime((await s.print(order.id)).body.data.text)
+      .replace(order.orderNumber, "CONTOH-0001")
+      .replace("Kasir: Budi", "Kasir: Kasir")
+      .replace("Nama : Andi", "Nama : Pelanggan")
+      .replace(/^Kopi$/m, "Kopi Susu")
+      .replace(/^ *\* Es sedikit\n/m, "");
+    expect(withoutTime((await preview(s, form)).body.data.text)).toBe(real);
+  });
+
+  it("tanpa pajak & form kosong → default 58 mm; validasi & hak akses sama dengan simpan", async () => {
+    const s = await setup();
+    await s.manager.put(`${s.O}/charge-setting`).send({ tax: { mode: "NONE" }, serviceCharge: { mode: "NONE" } });
+    const { data } = (await preview(s, {})).body;
+    expect(data).toMatchObject({ paperWidth: 58, charsPerLine: 32 });
+    expect(lineOf(data.text, /^TOTAL/)).toMatch(/60\.000$/);
+    expect(data.text).not.toContain("PB1");
+    expect((await preview(s, { paperWidth: 70 })).status).toBe(400);
+    expect((await preview(s, { header: "x".repeat(301) })).status).toBe(400);
+    expect((await preview(s, {}, s.cashier)).status).toBe(403);
+    expect((await preview(s, {}, s.owner)).status).toBe(200);
+  });
+});
+
 describe("struk pelanggan", () => {
   it("belum bayar → TAGIHAN (tidak dihitung); lunas → STRUK; cetak ulang → SALINAN + audit", async () => {
     const s = await setup();

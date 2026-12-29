@@ -4,6 +4,8 @@ import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError } from "../../lib/errors";
 import { money, type Money } from "../../lib/money";
 import { ensureFound } from "../../lib/tenant-guard";
+import { priceOrder } from "../order/order.pricing";
+import { getActiveChargeSetting } from "../outlet/outlet.service";
 import * as repo from "./receipt.repository";
 import type { ReceiptSettingInput } from "./receipt.schema";
 import {
@@ -287,6 +289,94 @@ export const printReceipt = async (outlet: OutletRef, orderId: string, meta: Aud
     });
   }
   return buildReceipt(order, setting, printNumber, new Date());
+};
+
+// ---------------------------------------------------------------------------
+// Pratinjau halaman pengaturan struk: isi form yang BELUM disimpan + order contoh.
+// Identitas outlet, pajak, dan service charge memakai data outlet yang sebenarnya.
+// Tidak menyimpan apa pun. Disusun buildReceipt, jadi sama persis dengan hasil cetak.
+// ---------------------------------------------------------------------------
+
+const SAMPLE_ITEMS = [
+  { name: "Kopi Susu", quantity: 2, price: 20000, modifier: { name: "Extra shot", price: 5000 } },
+  { name: "Teh", quantity: 1, price: 10000, modifier: null },
+];
+
+export const previewReceipt = async (outletId: string, input: ReceiptSettingInput) => {
+  const [outlet, chargeSetting] = await Promise.all([
+    repo.findOutletForPrint(prisma, outletId),
+    getActiveChargeSetting(prisma, outletId),
+  ]);
+  const taxMode = chargeSetting?.taxMode ?? "NONE";
+  const taxRate = money(chargeSetting?.taxRate ?? 0);
+  const serviceChargeMode = chargeSetting?.serviceChargeMode ?? "NONE";
+  const serviceChargeRate = money(chargeSetting?.serviceChargeRate ?? 0);
+  const priced = priceOrder({
+    lines: SAMPLE_ITEMS.map((i) => ({
+      basePrice: money(i.price),
+      quantity: i.quantity,
+      modifierPrices: i.modifier ? [money(i.modifier.price)] : [],
+    })),
+    tax: { mode: taxMode, rate: taxRate },
+    serviceCharge: { mode: serviceChargeMode, rate: serviceChargeRate },
+  });
+
+  const now = new Date();
+  const cashReceived = priced.total.greaterThan(100000) ? priced.total : money(100000);
+  const sample: repo.OrderForPrint = {
+    id: "contoh",
+    orderNumber: "CONTOH-0001",
+    orderType: "DINE_IN",
+    source: "POS",
+    status: "COMPLETED",
+    customerName: "Pelanggan",
+    notes: null,
+    createdAt: now,
+    subtotal: priced.subtotal,
+    discountAmount: priced.discountAmount,
+    discountType: null,
+    discountRate: null,
+    discountReason: null,
+    taxMode,
+    taxName: chargeSetting?.taxName ?? null,
+    taxRate,
+    taxAmount: priced.taxAmount,
+    serviceChargeMode,
+    serviceChargeName: chargeSetting?.serviceChargeName ?? null,
+    serviceChargeRate,
+    serviceChargeAmount: priced.serviceChargeAmount,
+    total: priced.total,
+    refundedAmount: money(0),
+    receiptPrintCount: 0,
+    table: { name: "Meja 1" },
+    createdBy: { name: "Kasir" },
+    outlet,
+    items: SAMPLE_ITEMS.map((i, n) => ({
+      id: `contoh-${n + 1}`,
+      productName: i.name,
+      variantName: null,
+      quantity: i.quantity,
+      unitPrice: priced.lines[n]!.unitPrice,
+      subtotal: priced.lines[n]!.subtotal,
+      notes: null,
+      unavailableAt: null,
+      voidedAt: null,
+      cashRefundId: null,
+      modifiers: i.modifier ? [{ name: i.modifier.name }] : [],
+    })),
+    payments: [
+      {
+        method: "CASH",
+        amount: priced.total,
+        cashReceived,
+        changeAmount: cashReceived.minus(priced.total),
+        paidAt: now,
+        recordedBy: { name: "Kasir" },
+      },
+    ],
+  };
+  const { paperWidth, charsPerLine, text } = buildReceipt(sample, toSetting(input), 1, now);
+  return { paperWidth, charsPerLine, text };
 };
 
 // ---------------------------------------------------------------------------

@@ -18,6 +18,18 @@ export const upsertReceiptSetting = (
     update: data,
   });
 
+// Identitas outlet yang tercetak di struk.
+const outletForPrint = {
+  name: true,
+  address: true,
+  phone: true,
+  timezone: true,
+  business: { select: { name: true } },
+} satisfies Prisma.OutletSelect;
+
+export const findOutletForPrint = (db: Db, outletId: string) =>
+  db.outlet.findUniqueOrThrow({ where: { id: outletId }, select: outletForPrint });
+
 // Semua yang dibutuhkan struk & slip dapur dalam satu query.
 export const findOrderForPrint = (db: Db, outletId: string, orderId: string) =>
   db.order.findFirst({
@@ -49,15 +61,7 @@ export const findOrderForPrint = (db: Db, outletId: string, orderId: string) =>
       receiptPrintCount: true,
       table: { select: { name: true } },
       createdBy: { select: { name: true } },
-      outlet: {
-        select: {
-          name: true,
-          address: true,
-          phone: true,
-          timezone: true,
-          business: { select: { name: true } },
-        },
-      },
+      outlet: { select: outletForPrint },
       items: {
         orderBy: { createdAt: "asc" },
         select: {

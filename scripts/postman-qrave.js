@@ -1406,6 +1406,14 @@ const folders = (req) => {
           description: "MANAGER ke atas. PUT mengganti semuanya; field yang tidak dikirim kembali ke default. `paperWidth` 58 atau 80.",
           test: ["pm.test('32 karakter', () => pm.expect(pm.response.json().data.charsPerLine).to.eql(32));"],
         }),
+        r("2b. Pratinjau Pengaturan Struk", "POST", `${O}/receipt-setting/preview`, {
+          body: { header: "Header baru", footer: "Sampai jumpa!", paperWidth: 80, taxId: null },
+          description: "MANAGER ke atas. Body sama dengan PUT, tapi tidak disimpan. Tampilkan `data.text` di <pre>. Order-nya contoh; nama outlet dan pajak sungguhan.",
+          test: [
+            "pm.test('header baru', () => pm.expect(pm.response.json().data.text).to.include('Header baru'));",
+            "console.log(pm.response.json().data.text);",
+          ],
+        }),
         r("3. Cetak Struk Order POS", "POST", `${O}/orders/{{posOrderId}}/receipt`, {
           description: "Kasir ke atas. Order lunas → STRUK (dihitung). Belum dibayar → TAGIHAN. Tampilkan `data.text` di <pre> atau kirim ke printer.",
           test: [
