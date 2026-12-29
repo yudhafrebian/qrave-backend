@@ -195,7 +195,7 @@ Muat ulang entitlement setelah pembayaran langganan berhasil (fase 8).
 | Aktif/nonaktif outlet | `PATCH /businesses/:businessId/outlets/:outletId/status` | OWNER/ADMIN |
 | Detail & ubah outlet | `GET/PATCH /outlets/:outletId` | lihat: staf outlet; ubah: OWNER/ADMIN |
 | Pajak & service charge | `GET/PUT /outlets/:outletId/charge-setting` | ubah: MANAGER ke atas ([21](21-multi-tenant.md#detail-outlet--charge-setting)) |
-| Pengaturan struk | `GET/PUT /outlets/:outletId/receipt-setting` | ubah: MANAGER ke atas ([31](31-struk-cetak.md)) |
+| Pengaturan struk | `GET/PUT /outlets/:outletId/receipt-setting`, pratinjau: `POST .../receipt-setting/preview` | ubah: MANAGER ke atas ([31](31-struk-cetak.md)) |
 
 ### 4.2 Staf
 

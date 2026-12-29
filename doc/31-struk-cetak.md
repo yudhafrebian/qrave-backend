@@ -19,6 +19,7 @@ Kode ada di `src/modules/receipt/`. Pembentuk teksnya ada di `receipt.text.ts`.
 |---|---|---|---|
 | `GET` | `/outlets/:outletId/receipt-setting` | Staf outlet | Pengaturan struk. Belum pernah diatur → default |
 | `PUT` | `/outlets/:outletId/receipt-setting` | MANAGER | Ganti seluruh pengaturan |
+| `POST` | `/outlets/:outletId/receipt-setting/preview` | MANAGER | Pratinjau dari isi form, tanpa menyimpan |
 | `POST` | `/outlets/:outletId/orders/:orderId/receipt` | MANAGER, CASHIER | Struk (order lunas) atau tagihan (belum dibayar) |
 | `GET` | `/outlets/:outletId/orders/:orderId/kitchen-slip` | Staf outlet | Slip dapur tanpa harga |
 
@@ -47,6 +48,19 @@ PUT /api/v1/outlets/:outletId/receipt-setting
 PUT **mengganti seluruh pengaturan**: field yang tidak dikirim kembali ke default, dan teks kosong menjadi `null`. Setiap perubahan dicatat di audit log (`outlet.receipt-setting`).
 
 Nama business, nama outlet, alamat, dan telepon diambil dari data outlet (`PATCH /outlets/:outletId`), bukan dari pengaturan ini. Logo belum didukung karena belum ada fitur upload gambar.
+
+### Pratinjau pengaturan
+
+`POST /api/v1/outlets/:outletId/receipt-setting/preview`. Body dan validasinya sama dengan `PUT /receipt-setting`, tetapi **tidak ada yang disimpan** dan tidak dicatat di audit log.
+
+```json
+200 → { "paperWidth": 58, "charsPerLine": 32, "text": "           Kopi Senja\n…" }
+```
+
+- Isinya order contoh (`CONTOH-0001`, 2 item, tunai). Nama, alamat, telepon, pajak, dan service charge memakai data outlet yang sebenarnya.
+- Disusun oleh kode yang sama dengan struk asli, jadi tata letaknya sama dengan hasil cetak.
+- Kirim **semua** isi form, bukan hanya field yang berubah. Field yang tidak dikirim dianggap default, sama seperti saat disimpan.
+- Di frontend: panggil saat form dibuka dan setelah pengguna berhenti mengetik (debounce ±500 ms), lalu tampilkan `text` di `<pre>` dengan font monospace.
 
 ## Struk & tagihan
 

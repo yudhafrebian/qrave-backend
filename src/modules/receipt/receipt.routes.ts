@@ -20,6 +20,15 @@ outletReceiptRouter.put(
   controller.ReplaceReceiptSetting,
 );
 
+// Pratinjau isi form pengaturan dengan order contoh; tidak menyimpan apa pun.
+outletReceiptRouter.post(
+  "/:outletId/receipt-setting/preview",
+  ...o,
+  requireOutletRole("MANAGER"),
+  validateBody(receiptSettingSchema),
+  controller.PreviewReceipt,
+);
+
 // Cetak struk / tagihan: kasir ke atas. POST karena mencatat hitungan cetak (salinan).
 outletReceiptRouter.post(
   "/:outletId/orders/:orderId/receipt",

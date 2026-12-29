@@ -427,6 +427,7 @@ ID di path (`:businessId`, `:outletId`) harus UUID. ID yang bukan UUID → `404 
 | PUT | `/outlets/:outletId/charge-setting` | MANAGER | Ganti pajak & service charge | [21](21-multi-tenant.md) |
 | GET | `/outlets/:outletId/receipt-setting` | staf outlet | Pengaturan struk (header, footer, lebar kertas, NPWP) | [31](31-struk-cetak.md) |
 | PUT | `/outlets/:outletId/receipt-setting` | MANAGER | Ganti pengaturan struk | [31](31-struk-cetak.md) |
+| POST | `/outlets/:outletId/receipt-setting/preview` | MANAGER | Pratinjau struk dari isi form, tanpa menyimpan | [31](31-struk-cetak.md#pratinjau-pengaturan) |
 
 Mengelola staf ber-role MANAGER (tambah, ubah, hapus, kirim ulang) hanya boleh oleh OWNER/ADMIN business. MANAGER outlet yang mencobanya → `403 forbidden`.
 

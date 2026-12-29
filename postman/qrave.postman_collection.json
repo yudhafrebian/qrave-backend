@@ -8280,6 +8280,42 @@
           ]
         },
         {
+          "name": "2b. Pratinjau Pengaturan Struk",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/receipt-setting/preview",
+            "description": "MANAGER ke atas. Body sama dengan PUT, tapi tidak disimpan. Tampilkan `data.text` di <pre>. Order-nya contoh; nama outlet dan pajak sungguhan.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"header\": \"Header baru\",\n  \"footer\": \"Sampai jumpa!\",\n  \"paperWidth\": 80,\n  \"taxId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('header baru', () => pm.expect(pm.response.json().data.text).to.include('Header baru'));",
+                  "console.log(pm.response.json().data.text);"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "3. Cetak Struk Order POS",
           "request": {
             "method": "POST",
