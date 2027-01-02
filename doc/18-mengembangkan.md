@@ -101,7 +101,7 @@ Endpoint baru otomatis mendapat proteksi CSRF dari `api.use(requireCsrfHeader)`.
 
 - Tambahkan `tests/products.test.ts` (lihat pola di [15-testing.md](15-testing.md#menulis-test-baru)).
 - Tambahkan endpoint ke `scripts/generate-postman.js`, lalu jalankan `npm run postman:generate` (lihat [15-testing.md](15-testing.md#generate-ulang-koleksi)). Jangan mengedit file JSON koleksi secara langsung.
-- Tambahkan endpoint ke [10-referensi-api.md](10-referensi-api.md).
+- Tambahkan endpoint ke [10-referensi-api.md](10-referensi-api.md), termasuk tipe body dan responsnya. Perbarui juga tipe itu saat field berubah.
 - Kalau module baru membutuhkan variabel env wajib baru, tambahkan ke `.env.example`, `.env.test`, dan langkah **Create .env.test** di `.github/workflows/ci.yml`.
 
 ### Aturan yang perlu dijaga

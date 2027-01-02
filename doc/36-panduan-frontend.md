@@ -2,7 +2,7 @@
 
 Urutan pekerjaan frontend Qrave, dari menyiapkan proyek sampai rilis. Tiap fase berisi tujuan, langkah dengan endpoint yang dipakai, hal yang wajib diperhatikan, dan kapan fase dianggap selesai.
 
-Dokumen ini adalah **peta kerja**. Detail body, respons, dan error setiap endpoint tetap ada di dokumen domain yang ditautkan, dan daftar lengkap endpoint ada di [10 · Referensi API](10-referensi-api.md). Klien API, login, dan halaman akun dijelaskan lengkap di [17 · Integrasi Frontend](17-integrasi-frontend.md); di sini hanya dirangkum.
+Dokumen ini adalah **peta kerja**. Tipe body dan respons setiap endpoint (TypeScript, siap disalin) ada di [10 · Referensi API](10-referensi-api.md#bentuk-body--respons). Aturan bisnis dan error tetap ada di dokumen domain yang ditautkan. Klien API, login, dan halaman akun dijelaskan lengkap di [17 · Integrasi Frontend](17-integrasi-frontend.md); di sini hanya dirangkum.
 
 Semua path endpoint di bawah relatif terhadap `/api/v1`.
 
@@ -191,7 +191,7 @@ Muat ulang entitlement setelah pembayaran langganan berhasil (fase 8).
 | Layar | Endpoint | Akses |
 |---|---|---|
 | Profil usaha | `GET/PATCH /businesses/:businessId` | OWNER/ADMIN |
-| Daftar & tambah outlet | `GET/POST /businesses/:businessId/outlets` | OWNER/ADMIN |
+| Daftar & tambah outlet | `GET/POST /businesses/:businessId/outlets`. Daftar paginated (default 20) dengan `search`, `active`; untuk dropdown pemilih outlet kirim `pageSize=100` dan ambil halaman berikutnya selama `page < totalPages` | OWNER/ADMIN |
 | Aktif/nonaktif outlet | `PATCH /businesses/:businessId/outlets/:outletId/status` | OWNER/ADMIN |
 | Detail & ubah outlet | `GET/PATCH /outlets/:outletId` | lihat: staf outlet; ubah: OWNER/ADMIN |
 | Pajak & service charge | `GET/PUT /outlets/:outletId/charge-setting` | ubah: MANAGER ke atas ([21](21-multi-tenant.md#detail-outlet--charge-setting)) |
@@ -202,7 +202,7 @@ Muat ulang entitlement setelah pembayaran langganan berhasil (fase 8).
 | Layar | Endpoint | Catatan |
 |---|---|---|
 | Admin business | `GET/POST/DELETE /businesses/:businessId/members` | Hanya OWNER yang menambah/menghapus. User harus sudah terdaftar (`404 user_not_found` → minta orangnya register dulu) |
-| Staf outlet | `GET/POST /outlets/:outletId/members`, `PATCH/DELETE .../members/:memberId` | Role `MANAGER`, `CASHIER`, `KITCHEN_STAFF`. Email belum terdaftar → akun dibuat dan link "buat password" dikirim otomatis |
+| Staf outlet | `GET/POST /outlets/:outletId/members`, `PATCH/DELETE .../members/:memberId` | Daftar paginated dengan `search`, `role`. Role `MANAGER`, `CASHIER`, `KITCHEN_STAFF`. Email belum terdaftar → akun dibuat dan link "buat password" dikirim otomatis |
 | Kirim ulang link | `POST /outlets/:outletId/members/:memberId/resend-setup` | Cooldown 60 detik |
 
 - Staf ber-role MANAGER hanya bisa dikelola OWNER/ADMIN. Sembunyikan opsi itu untuk MANAGER.
@@ -323,6 +323,7 @@ POST /outlets/:outletId/orders + Idempotency-Key   → order PLACED, tiket dapur
 | Aksi | Endpoint | Siapa |
 |---|---|---|
 | Daftar order aktif | `GET /outlets/:outletId/orders` (filter status) | Semua |
+| Cari nomor order dari struk | `GET /outlets/:outletId/orders?search=0012` (boleh sebagian) | Semua |
 | Detail | `GET .../orders/:orderId` | Semua |
 | Tambah item | `POST .../orders/:orderId/items` + Idempotency-Key | MANAGER/CASHIER |
 | Hapus item (belum dibayar) | `POST .../orders/:orderId/void-items` | MANAGER/CASHIER |
@@ -450,7 +451,7 @@ Saldo berasal dari pembayaran **online** pelanggan (QR). Uang tunai dan QRIS sta
 | Riwayat mutasi | `GET /outlets/:outletId/balance/transactions` | MANAGER ke atas |
 | Rekening pencairan | `GET /outlets/:outletId/bank-account` (nomor ter-mask) | MANAGER ke atas |
 | Tambah / ganti rekening | `POST /auth/otp { purpose: "BANK_ACCOUNT" }` → `PUT /outlets/:outletId/bank-account` + `otpCode` | OWNER |
-| Riwayat penarikan | `GET /outlets/:outletId/withdrawals` | MANAGER ke atas |
+| Riwayat penarikan | `GET /outlets/:outletId/withdrawals` (filter `status`, `from`, `to`) | MANAGER ke atas |
 | Ajukan penarikan | `POST /auth/otp { purpose: "WITHDRAWAL" }` → `POST /outlets/:outletId/withdrawals` + `otpCode` | OWNER |
 
 - **Alur OTP** (dipakai juga di fase 11): tombol "Kirim kode" → input 6 digit → kirim aksi. Tombol kirim ulang nonaktif 60 detik. Error `otp_invalid` → "Kode salah atau kedaluwarsa".

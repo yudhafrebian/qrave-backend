@@ -31,7 +31,7 @@ Backend ini dibangun di atas starter autentikasi (dokumen 01–20), lalu ditamba
 ### Referensi
 | # | Dokumen | Isi |
 |---|---|---|
-| 10 | [Referensi API](10-referensi-api.md) | Setiap endpoint: request, respons, error, rate limit |
+| 10 | [Referensi API](10-referensi-api.md) | Setiap endpoint: tipe body dan respons (TypeScript), error, rate limit |
 | 11 | [Kode Error](11-kode-error.md) | Daftar lengkap kode error dan artinya |
 | 12 | [Email](12-email.md) | Mailer SMTP, setup Brevo, template Handlebars, deliverability |
 | 13 | [Database](13-database.md) | Skema, relasi, migrasi, seed, Prisma 7 |
