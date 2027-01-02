@@ -1,6 +1,8 @@
 import { prisma } from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import type { OutletRole } from "../../generated/prisma/enums";
+import { toSkipTake } from "../../lib/pagination";
+import type { ListOutletMembersQuery } from "./outlet.schema";
 
 // Semua query Prisma modul outlet ada di sini.
 // Parameter `db` diisi `tx` bila dipanggil di dalam transaction.
@@ -90,12 +92,31 @@ export const createChargeSetting = (
 // Outlet member
 // ---------------------------------------------------------------------------
 
-export const findOutletMembers = (outletId: string) =>
-  prisma.outletMember.findMany({
-    where: { outletId },
-    orderBy: { createdAt: "asc" },
-    select: memberSelect,
-  });
+export const findOutletMembers = (outletId: string, query: ListOutletMembersQuery) => {
+  const where: Prisma.OutletMemberWhereInput = {
+    outletId,
+    ...(query.role ? { role: query.role } : {}),
+    ...(query.search
+      ? {
+          user: {
+            OR: [
+              { name: { contains: query.search, mode: "insensitive" } },
+              { email: { contains: query.search, mode: "insensitive" } },
+            ],
+          },
+        }
+      : {}),
+  };
+  return prisma.$transaction([
+    prisma.outletMember.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: memberSelect,
+      ...toSkipTake(query),
+    }),
+    prisma.outletMember.count({ where }),
+  ]);
+};
 
 export const findOutletMember = (db: Db, outletId: string, userId: string) =>
   db.outletMember.findUnique({ where: { outletId_userId: { outletId, userId } } });

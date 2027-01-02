@@ -1,5 +1,7 @@
 import { prisma } from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
+import { toSkipTake } from "../../lib/pagination";
+import type { ListOutletsQuery } from "./business.schema";
 
 // Semua query Prisma modul business ada di sini.
 // Parameter `db` diisi `tx` bila dipanggil di dalam transaction.
@@ -144,8 +146,28 @@ export const deleteOutletMembershipsInBusiness = (tx: Tx, businessId: string, us
 // Outlet (dari konteks business)
 // ---------------------------------------------------------------------------
 
-export const findOutlets = (businessId: string) =>
-  prisma.outlet.findMany({ where: { businessId }, orderBy: { createdAt: "asc" } });
+export const findOutlets = (businessId: string, query: ListOutletsQuery) => {
+  const where: Prisma.OutletWhereInput = {
+    businessId,
+    ...(query.active !== undefined ? { active: query.active } : {}),
+    ...(query.search
+      ? {
+          OR: [
+            { name: { contains: query.search, mode: "insensitive" } },
+            { code: { contains: query.search, mode: "insensitive" } },
+          ],
+        }
+      : {}),
+  };
+  return prisma.$transaction([
+    prisma.outlet.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      ...toSkipTake(query),
+    }),
+    prisma.outlet.count({ where }),
+  ]);
+};
 
 // Filter businessId wajib: outlet business lain dianggap tidak ada.
 export const findOutletInBusiness = (db: Db, businessId: string, outletId: string) =>

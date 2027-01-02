@@ -125,6 +125,9 @@ export const findOrders = async (outletId: string, query: ListOrdersQuery) => {
         ? { status: { not: "CANCELLED" as const } }
         : {}),
     ...(query.tableId ? { tableId: query.tableId } : {}),
+    ...(query.search
+      ? { orderNumber: { contains: query.search, mode: "insensitive" as const } }
+      : {}),
     ...(query.needsAttention !== undefined
       ? {
           items: query.needsAttention

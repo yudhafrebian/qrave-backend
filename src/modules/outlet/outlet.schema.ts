@@ -1,4 +1,5 @@
 import z from "zod";
+import { paginationQuerySchema } from "../../lib/pagination";
 import { isValidTimeZone } from "../../lib/validation";
 
 const optionalText = (max: number) => z.string().trim().min(1).max(max);
@@ -21,6 +22,12 @@ export const addOutletMemberSchema = z.object({
   role: outletRole,
   // Wajib bila email belum terdaftar: akun staf dibuatkan dengan nama ini.
   name: z.string().trim().min(1).max(100).optional(),
+});
+
+export const listOutletMembersQuerySchema = paginationQuerySchema.extend({
+  // Nama atau email staf.
+  search: z.string().trim().min(1).max(100).optional(),
+  role: outletRole.optional(),
 });
 
 export const updateOutletMemberSchema = z.object({ role: outletRole });
@@ -51,4 +58,5 @@ export const chargeSettingSchema = z.object({ tax: charge, serviceCharge: charge
 
 export type UpdateOutletInput = z.infer<typeof updateOutletSchema>;
 export type ChargeSettingInput = z.infer<typeof chargeSettingSchema>;
+export type ListOutletMembersQuery = z.infer<typeof listOutletMembersQuerySchema>;
 export type OutletRoleInput = z.infer<typeof outletRole>;

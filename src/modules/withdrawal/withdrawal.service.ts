@@ -137,14 +137,21 @@ export const requestWithdrawal = async (
   return toPublic(withdrawal);
 };
 
+const listFilter = (q: ListWithdrawalsQuery): Prisma.WithdrawalWhereInput => ({
+  ...(q.status && { status: q.status }),
+  ...((q.from || q.to) && {
+    requestedAt: {
+      ...(q.from && { gte: new Date(q.from) }),
+      ...(q.to && { lt: new Date(q.to) }),
+    },
+  }),
+});
+
 export const listOutletWithdrawals = async (
   outletId: string,
   q: ListWithdrawalsQuery,
 ) => {
-  const where: Prisma.WithdrawalWhereInput = {
-    outletId,
-    ...(q.status && { status: q.status }),
-  };
+  const where = { outletId, ...listFilter(q) };
   const [items, total] = await repo.list(where, toSkipTake(q), "desc");
   return paginated(items.map(toPublic), total, q);
 };
@@ -155,10 +162,7 @@ export const listOutletWithdrawals = async (
 
 // Antrean: yang paling lama diajukan tampil dulu.
 export const listWithdrawals = async (q: ListWithdrawalsQuery) => {
-  const where: Prisma.WithdrawalWhereInput = q.status
-    ? { status: q.status }
-    : {};
-  const [items, total] = await repo.list(where, toSkipTake(q), "asc");
+  const [items, total] = await repo.list(listFilter(q), toSkipTake(q), "asc");
   return paginated(items.map(toAdmin), total, q);
 };
 

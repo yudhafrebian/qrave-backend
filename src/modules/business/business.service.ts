@@ -5,6 +5,7 @@ import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError, notFoundError } from "../../lib/errors";
 import { logger } from "../../lib/logger";
 import { notifyBusinessOwners } from "../../lib/notify";
+import { paginated } from "../../lib/pagination";
 import { ensureFound } from "../../lib/tenant-guard";
 import { detachBusinessOutlets } from "../../realtime/socket";
 import { consumeOtp, verifyOtp } from "../otp/otp.service";
@@ -19,6 +20,7 @@ import type {
   CloseBusinessInput,
   CreateBusinessInput,
   CreateOutletInput,
+  ListOutletsQuery,
   UpdateBusinessInput,
 } from "./business.schema";
 import * as repo from "./business.repository";
@@ -267,7 +269,10 @@ export const removeBusinessMember = (businessId: string, memberId: string, meta:
 // Outlet (dari konteks business)
 // ---------------------------------------------------------------------------
 
-export const listOutlets = (businessId: string) => repo.findOutlets(businessId);
+export const listOutlets = async (businessId: string, query: ListOutletsQuery) => {
+  const [items, total] = await repo.findOutlets(businessId, query);
+  return paginated(items, total, query);
+};
 
 export const createOutlet = (businessId: string, input: CreateOutletInput, meta: AuditMeta) =>
   prisma.$transaction(async (tx) => {

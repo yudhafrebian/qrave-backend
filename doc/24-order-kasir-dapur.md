@@ -23,7 +23,7 @@ Kode: `src/modules/order`, `src/modules/payment` (pembayaran manual & refund), `
 
 | Method | Path | Siapa | Catatan |
 |---|---|---|---|
-| `GET` | `/outlets/:outletId/orders` | Semua staf outlet | Paginated. Query: `status`, `tableId`, `from`, `to` (ISO 8601, rentang `createdAt`), `needsAttention` |
+| `GET` | `/outlets/:outletId/orders` | Semua staf outlet | Paginated. Query: `search` (nomor order, boleh sebagian, mis. `0012`), `status`, `tableId`, `from`, `to` (ISO 8601, rentang `createdAt`), `needsAttention` |
 | `GET` | `/outlets/:outletId/orders/:orderId` | Semua staf outlet | Detail: meja, pembuat, item + modifier, payment |
 | `POST` | `/outlets/:outletId/orders` | MANAGER, CASHIER | Order POS → 201 |
 | `PATCH` | `/outlets/:outletId/orders/:orderId/status` | Semua staf outlet | `{ status }`: `IN_PREPARATION`, `READY`, `SERVED`, `COMPLETED` |

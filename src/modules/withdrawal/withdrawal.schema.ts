@@ -20,5 +20,8 @@ export const withdrawalReasonSchema = z.object({
 
 export const listWithdrawalsQuerySchema = paginationQuerySchema.extend({
   status: z.enum(WithdrawalStatus).optional(),
+  // Rentang waktu requestedAt (ISO 8601).
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
 });
 export type ListWithdrawalsQuery = z.infer<typeof listWithdrawalsQuerySchema>;

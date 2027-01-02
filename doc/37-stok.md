@@ -84,7 +84,7 @@ Kirim `Idempotency-Key` supaya kirim ulang tidak menambah dua kali. Audit: `stoc
 
 ### `GET /stock/movements` (MANAGER)
 
-Terbaru dulu, dengan `page`/`pageSize`. Filter: `productId`, `variantId`, `type`.
+Terbaru dulu, dengan `page`/`pageSize`. Filter: `productId`, `variantId`, `type`, `from`, `to` (ISO 8601 dengan zona waktu, rentang `createdAt`; `from` inklusif, `to` eksklusif).
 
 ### Laporan mutasi stok (Pro)
 

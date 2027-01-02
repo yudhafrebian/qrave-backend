@@ -52,7 +52,72 @@ describe("outlet detail & update", () => {
   });
 });
 
+describe("daftar outlet", () => {
+  it("pagination, cari nama/kode, filter active; hanya outlet business ini", async () => {
+    const { owner, manager, businessId } = await setup();
+    const path = `/api/v1/businesses/${businessId}/outlets`;
+    await owner.post(path).send({ name: "Senja Kemang", code: "KMG-01" });
+    const tebet = (await owner.post(path).send({ name: "Senja Tebet", code: "TBT-01" })).body.data.id;
+    expect((await owner.patch(`${path}/${tebet}/status`).send({ active: false })).status).toBe(200);
+    await createUser({ email: "lain@test.com" });
+    const { agent: other } = await loginAs("lain@test.com");
+    const otherBiz = (await other.post("/api/v1/businesses").send({ name: "Lain" })).body.data.id;
+    await other.post(`/api/v1/businesses/${otherBiz}/outlets`).send({ name: "Senja Palsu", code: "KMG-01" });
+
+    const list = async (q = "") => {
+      const res = await owner.get(`${path}?${q}`);
+      expect(res.status).toBe(200);
+      return { names: res.body.data.map((o: any) => o.name), meta: res.body.meta };
+    };
+    expect(await list()).toEqual({
+      names: ["Pusat", "Senja Kemang", "Senja Tebet"],
+      meta: { page: 1, pageSize: 20, total: 3, totalPages: 1 },
+    });
+    expect(await list("page=2&pageSize=2")).toEqual({
+      names: ["Senja Tebet"],
+      meta: { page: 2, pageSize: 2, total: 3, totalPages: 2 },
+    });
+    expect((await list("search=senja")).names).toEqual(["Senja Kemang", "Senja Tebet"]);
+    expect((await list("search=kmg")).names).toEqual(["Senja Kemang"]);
+    expect((await list("active=false")).names).toEqual(["Senja Tebet"]);
+    expect((await list("search=senja&active=true")).names).toEqual(["Senja Kemang"]);
+    expect((await owner.get(`${path}?active=ya`)).status).toBe(400);
+    expect((await owner.get(`${path}?pageSize=101`)).status).toBe(400);
+    expect((await manager.get(path)).status).toBe(404);
+  });
+});
+
 describe("outlet member", () => {
+  it("daftar staf: pagination, cari nama/email, filter role; hanya staf outlet ini", async () => {
+    const { owner, manager, businessId, outletId } = await setup();
+    const path = `${OUTLETS}/${outletId}/members`;
+    const siti = await createUser({ email: "dapur@test.com" });
+    await prisma.user.update({ where: { id: siti.id }, data: { name: "Siti Aminah" } });
+    await addOutletMember(outletId, siti.id, "KITCHEN_STAFF");
+    const second = await owner.post(`/api/v1/businesses/${businessId}/outlets`).send({ name: "Dua", code: "DUA" });
+    const outsider = await createUser({ email: "cashier2@test.com" });
+    await addOutletMember(second.body.data.id, outsider.id, "CASHIER");
+
+    const list = async (q = "") => {
+      const res = await manager.get(`${path}?${q}`);
+      expect(res.status).toBe(200);
+      return { emails: res.body.data.map((m: any) => m.user.email), meta: res.body.meta };
+    };
+    expect(await list()).toEqual({
+      emails: ["manager@test.com", "cashier@test.com", "dapur@test.com"],
+      meta: { page: 1, pageSize: 20, total: 3, totalPages: 1 },
+    });
+    expect(await list("page=2&pageSize=2")).toEqual({
+      emails: ["dapur@test.com"],
+      meta: { page: 2, pageSize: 2, total: 3, totalPages: 2 },
+    });
+    expect((await list("search=siti")).emails).toEqual(["dapur@test.com"]);
+    expect((await list("search=CASHIER")).emails).toEqual(["cashier@test.com"]);
+    expect((await list("role=MANAGER")).emails).toEqual(["manager@test.com"]);
+    expect((await list("role=CASHIER&search=siti")).emails).toEqual([]);
+    expect((await manager.get(`${path}?role=OWNER`)).status).toBe(400);
+  });
+
   it("MANAGER boleh menambah kasir, tidak boleh menambah MANAGER", async () => {
     const { manager, outletId } = await setup();
     await createUser({ email: "k2@test.com" });

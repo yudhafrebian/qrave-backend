@@ -106,6 +106,32 @@ const expectLedgerConsistent = async (outletId: string) => {
   }
 };
 
+describe("riwayat stok", () => {
+  it("filter rentang waktu: from inklusif, to eksklusif, bisa digabung type", async () => {
+    const s = await setup();
+    const at = async (reason: string, createdAt: string) => {
+      const res = await s.manager.post(`${s.O}/stock/movements`).send({ type: "RESTOCK", productId: s.teh, quantity: 1, reason });
+      expect(res.status).toBe(201);
+      await prisma.stockMovement.updateMany({ where: { outletId: s.outletId, reason }, data: { createdAt: new Date(createdAt) } });
+    };
+    await at("awal", "2020-01-01T00:00:00Z");
+    await at("tengah", "2020-01-15T00:00:00Z");
+    await at("akhir", "2020-02-01T00:00:00Z");
+    const list = async (q: string) => {
+      const res = await s.manager.get(`${s.O}/stock/movements?${q}`);
+      expect(res.status).toBe(200);
+      expect(res.body.meta.total).toBe(res.body.data.length);
+      return res.body.data.map((m: any) => m.reason);
+    };
+
+    expect(await list("from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z")).toEqual(["tengah", "awal"]);
+    expect(await list("to=2020-01-15T00:00:00Z")).toEqual(["awal"]);
+    expect(await list("from=2020-02-01T00:00:00Z&to=2020-03-01T00:00:00Z&type=RESTOCK")).toEqual(["akhir"]);
+    expect(await list("from=2020-01-01T00:00:00Z&to=2020-03-01T00:00:00Z&type=WASTE")).toEqual([]);
+    expect((await s.manager.get(`${s.O}/stock/movements?from=kemarin`)).status).toBe(400);
+  });
+});
+
 describe("order memotong stok", () => {
   it("POS & QR memotong saat dibuat; produk yang tidak dihitung tidak terpengaruh; riwayat tercatat", async () => {
     const s = await setup();

@@ -216,6 +216,34 @@ describe("penarikan dana", () => {
     expect(mine.body.data[0]).toMatchObject({ status: "COMPLETED", transferReference: "TRF-001" });
   });
 
+  it("daftar outlet & antrean admin bisa difilter rentang waktu pengajuan", async () => {
+    const s = await setup();
+    await s.verifiedBank();
+    await s.fund(300_000);
+    const ids: string[] = [];
+    for (const requestedAt of ["2020-01-01T00:00:00Z", "2020-02-01T00:00:00Z"]) {
+      const id = (await s.withdraw(100_000)).body.data.id as string;
+      await s.sa.post(`/api/v1/admin/withdrawals/${id}/reject`).send({ reason: "Data uji" });
+      await prisma.withdrawal.update({ where: { id }, data: { requestedAt: new Date(requestedAt) } });
+      ids.push(id);
+    }
+    const [jan, feb] = ids;
+
+    for (const [client, url] of [[s.owner, `${s.O}/withdrawals`], [s.sa, "/api/v1/admin/withdrawals"]] as const) {
+      const list = async (q: string) => {
+        const res = await client.get(`${url}?${q}`);
+        expect(res.status).toBe(200);
+        expect(res.body.meta.total).toBe(res.body.data.length);
+        return res.body.data.map((w: any) => w.id);
+      };
+      // `to` eksklusif, `from` inklusif.
+      expect(await list("from=2020-01-01T00:00:00Z&to=2020-02-01T00:00:00Z")).toEqual([jan]);
+      expect(await list("from=2020-02-01T00:00:00Z&status=REJECTED")).toEqual([feb]);
+      expect(await list("to=2020-03-01T00:00:00Z&status=COMPLETED")).toEqual([]);
+      expect((await client.get(`${url}?from=2020-01-01`)).status).toBe(400);
+    }
+  });
+
   it("ditolak (PENDING) / gagal (PROCESSING) → saldo kembali + WITHDRAWAL_REVERSAL", async () => {
     const s = await setup();
     await s.verifiedBank();

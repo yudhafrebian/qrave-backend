@@ -1,4 +1,5 @@
 import z from "zod";
+import { paginationQuerySchema } from "../../lib/pagination";
 import { isValidTimeZone } from "../../lib/validation";
 import { otpCodeSchema } from "../otp/otp.schema";
 
@@ -43,6 +44,15 @@ export const createOutletSchema = z.object({
   timezone: z.string().refine(isValidTimeZone, "Timezone tidak valid").default("Asia/Jakarta"),
 });
 
+export const listOutletsQuerySchema = paginationQuerySchema.extend({
+  // Nama atau kode outlet.
+  search: z.string().trim().min(1).max(100).optional(),
+  active: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
+});
+
 export const outletStatusSchema = z.object({ active: z.boolean() });
 
 // Tutup business permanen: ketik ulang nama business + kode OTP (purpose BUSINESS_CLOSE).
@@ -54,4 +64,5 @@ export const closeBusinessSchema = z.object({
 export type CreateBusinessInput = z.infer<typeof createBusinessSchema>;
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;
 export type CreateOutletInput = z.infer<typeof createOutletSchema>;
+export type ListOutletsQuery = z.infer<typeof listOutletsQuerySchema>;
 export type CloseBusinessInput = z.infer<typeof closeBusinessSchema>;

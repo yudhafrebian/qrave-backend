@@ -81,7 +81,7 @@ Pengecualian: **anggota** business yang disuspend super admin mendapat `403 busi
 | `GET` | `/businesses` | Login | Daftar business tempat user jadi anggota business atau anggota salah satu outletnya. Tiap item punya `suspended` (true = disuspend super admin) |
 | `GET` | `/businesses/:businessId` | Anggota business | Detail + `entitlement` (paket aktif) + `myRole` |
 | `PATCH` | `/businesses/:businessId` | OWNER, ADMIN | Minimal satu field. `null` mengosongkan field opsional |
-| `GET` | `/businesses/:businessId/outlets` | OWNER, ADMIN | |
+| `GET` | `/businesses/:businessId/outlets` | OWNER, ADMIN | Paginated. Query: `search` (nama atau kode), `active=true\|false`. Tanpa `active`, outlet nonaktif ikut tampil |
 | `POST` | `/businesses/:businessId/outlets` | OWNER, ADMIN | Cek kuota outlet. Outlet baru otomatis mendapat saldo 0 dan charge setting default (`NONE`) |
 | `PATCH` | `/businesses/:businessId/outlets/:outletId/status` | OWNER, ADMIN | Body `{ active }`. Mengaktifkan lagi dicek kuota outlet |
 | `GET` | `/businesses/:businessId/close-check` | OWNER | Syarat tutup usaha |
@@ -137,7 +137,7 @@ User **harus sudah terdaftar dan aktif**. Kalau tidak: `404 user_not_found` (`fi
 
 | Method | Path | Akses | Catatan |
 |---|---|---|---|
-| `GET` | `/outlets/:outletId/members` | MANAGER (+ OWNER/ADMIN) | |
+| `GET` | `/outlets/:outletId/members` | MANAGER (+ OWNER/ADMIN) | Paginated. Query: `search` (nama atau email), `role` |
 | `POST` | `/outlets/:outletId/members` | MANAGER (+ OWNER/ADMIN) | Body `{ email, role, name? }`. 201, respons berisi `accountCreated` |
 | `POST` | `/outlets/:outletId/members/:memberId/resend-setup` | MANAGER (+ OWNER/ADMIN) | Kirim ulang link buat password. 204 |
 | `PATCH` | `/outlets/:outletId/members/:memberId` | MANAGER (+ OWNER/ADMIN) | Body `{ role }` |

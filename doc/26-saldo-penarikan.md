@@ -158,9 +158,9 @@ Request `PUT`:
 
 | Method | Path | Akses | Catatan |
 |---|---|---|---|
-| GET | `/outlets/:outletId/withdrawals` | OWNER/ADMIN business, MANAGER outlet | Riwayat, terbaru dulu. Query: `page`, `pageSize`, `status` |
+| GET | `/outlets/:outletId/withdrawals` | OWNER/ADMIN business, MANAGER outlet | Riwayat, terbaru dulu. Query: `page`, `pageSize`, `status`, `from`, `to` (ISO 8601 dengan zona waktu, rentang `requestedAt`; `from` inklusif, `to` eksklusif) |
 | POST | `/outlets/:outletId/withdrawals` | Hanya OWNER business | Ajukan. Wajib OTP `WITHDRAWAL`. 201 |
-| GET | `/admin/withdrawals` | SUPER_ADMIN | Antrean, yang paling lama diajukan dulu. Nomor rekening lengkap |
+| GET | `/admin/withdrawals` | SUPER_ADMIN | Antrean, yang paling lama diajukan dulu. Nomor rekening lengkap. Query sama seperti di atas |
 | POST | `/admin/withdrawals/:id/process` | SUPER_ADMIN | `PENDING` → `PROCESSING` |
 | POST | `/admin/withdrawals/:id/complete` | SUPER_ADMIN | Body `{ "transferReference" }` (3–100 karakter) |
 | POST | `/admin/withdrawals/:id/reject` | SUPER_ADMIN | Body `{ "reason" }` (3–500 karakter) |
