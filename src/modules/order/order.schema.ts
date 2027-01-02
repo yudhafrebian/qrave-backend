@@ -58,6 +58,8 @@ export const listOrdersQuerySchema = paginationQuerySchema.extend({
     ])
     .optional(),
   tableId: z.uuid().optional(),
+  // Nomor order, boleh sebagian (mis. "0012").
+  search: z.string().trim().min(1).max(100).optional(),
   // Rentang waktu createdAt (ISO 8601).
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),

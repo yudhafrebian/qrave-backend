@@ -2,10 +2,16 @@ import { prisma } from "../../config/prisma";
 import type { Prisma } from "../../generated/prisma/client";
 import { writeAudit, type AuditMeta } from "../../lib/audit";
 import { HttpError, notFoundError } from "../../lib/errors";
+import { paginated } from "../../lib/pagination";
 import { ensureFound } from "../../lib/tenant-guard";
 import { isPendingSetup, sendAccountSetup } from "../auth/auth.service";
 import { assertCanAddUser } from "../plan/plan.service";
-import type { ChargeSettingInput, OutletRoleInput, UpdateOutletInput } from "./outlet.schema";
+import type {
+  ChargeSettingInput,
+  ListOutletMembersQuery,
+  OutletRoleInput,
+  UpdateOutletInput,
+} from "./outlet.schema";
 import * as repo from "./outlet.repository";
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -104,7 +110,10 @@ const assertCanManage = (actor: Actor, role: OutletRoleInput) => {
   }
 };
 
-export const listOutletMembers = (outletId: string) => repo.findOutletMembers(outletId);
+export const listOutletMembers = async (outletId: string, query: ListOutletMembersQuery) => {
+  const [items, total] = await repo.findOutletMembers(outletId, query);
+  return paginated(items, total, query);
+};
 
 const ROLE_LABEL: Record<OutletRoleInput, string> = {
   MANAGER: "Manager",

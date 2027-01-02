@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { auditMetaFromReq } from "../../lib/audit";
-import { parseIdOr404 } from "../../lib/validation";
+import { parseIdOr404, parseOrThrow } from "../../lib/validation";
+import { listOutletMembersQuerySchema } from "./outlet.schema";
 import * as service from "./outlet.service";
 
 // req.outlet! aman: dijamin oleh loadOutletContext di route.
@@ -29,8 +30,9 @@ export const Update = async (req: Request, res: Response) => {
 };
 
 export const ListMembers = async (req: Request, res: Response) => {
-  const data = await service.listOutletMembers(req.outlet!.id);
-  res.status(200).send({ success: true, data });
+  const query = parseOrThrow(listOutletMembersQuerySchema, req.query);
+  const { items, meta } = await service.listOutletMembers(req.outlet!.id, query);
+  res.status(200).send({ success: true, data: items, meta });
 };
 
 export const AddMember = async (req: Request, res: Response) => {

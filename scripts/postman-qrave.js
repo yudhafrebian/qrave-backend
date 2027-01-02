@@ -196,7 +196,9 @@ const folders = (req) => {
           code: 403,
           test: [errCode("plan_limit_reached")],
         }),
-        r("List Outlets", "GET", `${B}/outlets`),
+        r("List Outlets", "GET", `${B}/outlets?page=1&pageSize=20`, {
+          description: "Filter: `search` (nama atau kode), `active=true|false`.",
+        }),
         r("Outlet Detail", "GET", O),
         r("Update Outlet", "PATCH", O, { body: { phone: "0211234567" } }),
         r("Nonaktifkan Outlet", "PATCH", `${B}/outlets/{{outletId}}/status`, { body: { active: false } }),
@@ -212,7 +214,9 @@ const folders = (req) => {
           description: "Email harus user yang sudah terdaftar & aktif.",
           test: [save("outletMemberId")],
         }),
-        r("List Outlet Members", "GET", `${O}/members`),
+        r("List Outlet Members", "GET", `${O}/members?page=1&pageSize=20`, {
+          description: "Filter: `search` (nama atau email), `role`.",
+        }),
         r("Update Role → KITCHEN_STAFF", "PATCH", `${O}/members/{{outletMemberId}}`, { body: { role: "KITCHEN_STAFF" } }),
         r("Remove Outlet Member", "DELETE", `${O}/members/{{outletMemberId}}`, { code: 204 }),
         r("Add Staf Baru - Tanpa Nama (400)", "POST", `${O}/members`, {
@@ -452,6 +456,9 @@ const folders = (req) => {
         }),
         r("List Orders", "GET", `${O}/orders?page=1&pageSize=20`),
         r("List Orders - Filter PLACED", "GET", `${O}/orders?status=PLACED`),
+        r("List Orders - Cari Nomor Order", "GET", `${O}/orders?search=0001`, {
+          description: "`search` = nomor order, boleh sebagian. Bisa digabung `status`, `tableId`, `from`, `to`.",
+        }),
         r("Order Detail", "GET", `${O}/orders/{{posOrderId}}`),
         r("Complete Sebelum Siap (409)", "PATCH", `${O}/orders/{{posOrderId}}/status`, {
           body: { status: "COMPLETED" },
@@ -1172,6 +1179,7 @@ const folders = (req) => {
         }),
         login("B12. Login Owner Lagi", "ownerEmail", "ownerPassword"),
         r("B13. Riwayat Penarikan - Selesai", "GET", `${O}/withdrawals?status=COMPLETED`, {
+          description: "Filter lain: `from`, `to` = rentang waktu pengajuan (mis. from=2026-12-01T00:00:00Z).",
           test: [
             "const w = pm.response.json().data.find(x => x.id === pm.collectionVariables.get('withdrawalId'));",
             "pm.test('COMPLETED + referensi', () => pm.expect(!!(w && w.transferReference)).to.eql(true));",
@@ -1716,6 +1724,7 @@ const folders = (req) => {
           body: { reason: "Uji stok" },
         }),
         r("10. Riwayat Stok", "GET", `${O}/stock/movements?productId={{productId}}`, {
+          description: "Filter lain: `variantId`, `type`, `from`, `to` (mis. from=2026-12-01T00:00:00Z).",
           test: ["pm.test('RETURN, sisa 1', () => pm.expect(pm.response.json().data[0].balanceAfter).to.eql(1));"],
         }),
         r("11. Atur Batas Stok Menipis (Pro)", "PUT", `${O}/stock/threshold`, {

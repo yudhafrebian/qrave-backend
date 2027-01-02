@@ -1777,7 +1777,8 @@
           "name": "List Outlets",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/outlets"
+            "url": "{{baseUrl}}/api/v1/businesses/{{businessId}}/outlets?page=1&pageSize=20",
+            "description": "Filter: `search` (nama atau kode), `active=true|false`."
           },
           "event": [
             {
@@ -1952,7 +1953,8 @@
           "name": "List Outlet Members",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/members"
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/members?page=1&pageSize=20",
+            "description": "Filter: `search` (nama atau email), `role`."
           },
           "event": [
             {
@@ -3489,6 +3491,25 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders?status=PLACED"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Orders - Cari Nomor Order",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/orders?search=0001",
+            "description": "`search` = nomor order, boleh sebagian. Bisa digabung `status`, `tableId`, `from`, `to`."
           },
           "event": [
             {
@@ -7003,7 +7024,8 @@
           "name": "B13. Riwayat Penarikan - Selesai",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/withdrawals?status=COMPLETED"
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/withdrawals?status=COMPLETED",
+            "description": "Filter lain: `from`, `to` = rentang waktu pengajuan (mis. from=2026-12-01T00:00:00Z)."
           },
           "event": [
             {
@@ -9814,7 +9836,8 @@
           "name": "10. Riwayat Stok",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements?productId={{productId}}"
+            "url": "{{baseUrl}}/api/v1/outlets/{{outletId}}/stock/movements?productId={{productId}}",
+            "description": "Filter lain: `variantId`, `type`, `from`, `to` (mis. from=2026-12-01T00:00:00Z)."
           },
           "event": [
             {

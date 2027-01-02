@@ -60,6 +60,9 @@ export const listMovementsQuerySchema = paginationQuerySchema.extend({
   productId: z.uuid().optional(),
   variantId: z.uuid().optional(),
   type: z.enum(["SALE", "RETURN", "RESTOCK", "WASTE", "CORRECTION"]).optional(),
+  // Rentang waktu createdAt (ISO 8601).
+  from: z.iso.datetime({ offset: true }).optional(),
+  to: z.iso.datetime({ offset: true }).optional(),
 });
 
 export type StockTrackingInput = z.infer<typeof stockTrackingSchema>;

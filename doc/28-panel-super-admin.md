@@ -304,7 +304,7 @@ Route-nya dipasang di router admin, tapi aturan lengkapnya ada di [26 · Saldo &
 | `GET /admin/bank-accounts` | Antrean rekening, mis. `?status=PENDING_VERIFICATION` |
 | `POST /admin/bank-accounts/:id/verify` | Verifikasi rekening |
 | `POST /admin/bank-accounts/:id/reject` | Tolak rekening |
-| `GET /admin/withdrawals` | Antrean penarikan, mis. `?status=PENDING` |
+| `GET /admin/withdrawals` | Antrean penarikan, mis. `?status=PENDING`. Bisa juga `from`, `to` (waktu pengajuan) |
 | `POST /admin/withdrawals/:id/process` | Mulai memproses penarikan |
 | `POST /admin/withdrawals/:id/complete` | Tandai sudah ditransfer |
 | `POST /admin/withdrawals/:id/reject` | Tolak penarikan |

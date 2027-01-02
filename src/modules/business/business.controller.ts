@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { auditMetaFromReq } from "../../lib/audit";
-import { parseIdOr404 } from "../../lib/validation";
+import { parseIdOr404, parseOrThrow } from "../../lib/validation";
+import { listOutletsQuerySchema } from "./business.schema";
 import * as service from "./business.service";
 
 // req.user! dan req.business! aman: dijamin oleh requireAuth / loadBusinessContext di route.
@@ -52,8 +53,9 @@ export const RemoveMember = async (req: Request, res: Response) => {
 };
 
 export const ListOutlets = async (req: Request, res: Response) => {
-  const data = await service.listOutlets(req.business!.id);
-  res.status(200).send({ success: true, data });
+  const query = parseOrThrow(listOutletsQuerySchema, req.query);
+  const { items, meta } = await service.listOutlets(req.business!.id, query);
+  res.status(200).send({ success: true, data: items, meta });
 };
 
 export const CreateOutlet = async (req: Request, res: Response) => {

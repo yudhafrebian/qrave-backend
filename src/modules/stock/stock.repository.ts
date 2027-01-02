@@ -131,6 +131,14 @@ export const findMovements = async (outletId: string, query: ListMovementsQuery)
     ...(query.productId ? { productId: query.productId } : {}),
     ...(query.variantId ? { variantId: query.variantId } : {}),
     ...(query.type ? { type: query.type } : {}),
+    ...(query.from || query.to
+      ? {
+          createdAt: {
+            ...(query.from ? { gte: new Date(query.from) } : {}),
+            ...(query.to ? { lt: new Date(query.to) } : {}),
+          },
+        }
+      : {}),
   };
   const [items, total] = await prisma.$transaction([
     prisma.stockMovement.findMany({

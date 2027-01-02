@@ -154,6 +154,30 @@ describe("order POS", () => {
     expect(list.body.data).toHaveLength(1);
     expect(list.body.meta.total).toBe(1);
   });
+
+  it("daftar order bisa dicari dengan sebagian nomor order, digabung filter lain", async () => {
+    const s = await setup();
+    const first = (await posOrder(s)).body.data;
+    const second = (await posOrder(s)).body.data;
+    const search = async (q: string) => {
+      const res = await s.cashier.get(`${s.O}/orders?${q}`);
+      expect(res.status).toBe(200);
+      expect(res.body.meta.total).toBe(res.body.data.length);
+      return res.body.data.map((o: any) => o.id);
+    };
+
+    expect(await search(`search=${first.orderNumber}`)).toEqual([first.id]);
+    expect(await search(`search=${second.orderNumber.toLowerCase()}`)).toEqual([second.id]);
+    expect(await search(`search=${second.orderNumber.slice(-4)}`)).toEqual([second.id]);
+    expect(await search(`search=${first.orderNumber}&status=CANCELLED`)).toEqual([]);
+    expect(await search("search=tidak-ada")).toEqual([]);
+    expect((await s.cashier.get(`${s.O}/orders?search=`)).status).toBe(400);
+
+    // Nomor order outlet lain tidak ikut terbaca.
+    const other = await s.owner.post(`${s.B}/outlets`).send({ name: "Dua", code: "DUA" });
+    const res = await s.owner.get(`/api/v1/outlets/${other.body.data.id}/orders?search=${first.orderNumber}`);
+    expect(res.body.data).toEqual([]);
+  });
 });
 
 describe("order QR (publik)", () => {
